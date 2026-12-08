@@ -142,6 +142,15 @@ export class LoopBreaker {
     return this.sessions.get(this.sessionKey(orgId, sessionId))?.spendMicroUsd ?? 0;
   }
 
+  purgeOrg(orgId: string): void {
+    const prefix = `${orgId}:`;
+    for (const key of this.sessions.keys()) {
+      if (key.startsWith(prefix)) {
+        this.sessions.delete(key);
+      }
+    }
+  }
+
   clear(): void {
     this.sessions.clear();
   }

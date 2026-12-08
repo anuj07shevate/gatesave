@@ -1007,6 +1007,35 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
     return c.json(completion, 200, resHeaders);
   });
 
+  app.post('/v1/internal/org-cache-purge', async (c) => {
+    let body: { orgId?: unknown };
+    try {
+      body = (await c.req.json()) as { orgId?: unknown };
+    } catch {
+      return c.json({ error: 'Invalid JSON' }, 400);
+    }
+
+    const orgId = typeof body.orgId === 'string' ? body.orgId.trim() : '';
+    const sig = c.req.header('x-gatesave-internal-auth')?.trim() ?? '';
+    if (!orgId || !sig) {
+      return c.json({ error: 'Unauthorized' }, 401);
+    }
+
+    const expected = crypto
+      .createHmac('sha256', env.ENCRYPTION_KEY)
+      .update(`purge:${orgId}`)
+      .digest('hex');
+    const sigBuf = Buffer.from(sig, 'utf8');
+    const expBuf = Buffer.from(expected, 'utf8');
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+      return c.json({ error: 'Unauthorized' }, 401);
+    }
+
+    const purgedCacheEntries = await cache.purgeOrg(orgId);
+    loopBreaker.purgeOrg(orgId);
+    return c.json({ ok: true, purgedCacheEntries });
+  });
+
   app.notFound((c) => {
     return c.json(
       {

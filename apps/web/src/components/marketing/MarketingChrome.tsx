@@ -158,6 +158,12 @@ export function MarketingFooter() {
           <Link href="/signup" className="hover:text-text-primary">
             Sign up
           </Link>
+          <Link href="/privacy" className="hover:text-text-primary">
+            Privacy
+          </Link>
+          <Link href="/terms" className="hover:text-text-primary">
+            Terms
+          </Link>
         </div>
       </div>
     </footer>

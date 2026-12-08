@@ -140,12 +140,27 @@ const FAQS = [
   },
 ];
 
-export default async function LandingPage() {
+export default async function LandingPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ notice?: string }>;
+}) {
   const preview = await loadDemoPreview();
+  const resolvedSearchParams = searchParams ? await searchParams : undefined;
+  const orgDeletedNotice = resolvedSearchParams?.notice === 'org-deleted';
 
   return (
     <div className="min-h-screen bg-bg-base text-text-primary">
       <MarketingNav />
+
+      {orgDeletedNotice && (
+        <div
+          role="status"
+          className="border-b border-border-subtle bg-bg-surface px-4 py-3 text-center text-xs text-text-primary"
+        >
+          Your organization and all associated data have been permanently deleted.
+        </div>
+      )}
 
       <main>
         {/* Hero */}

@@ -10,6 +10,7 @@ import {
   requestLogs,
   routingRules,
   shadowEvals,
+  users,
   virtualKeys,
   type GateSaveDb,
   type KeyRing,
@@ -604,4 +605,66 @@ export async function getOrgLogs(
   ]);
 
   return { logs, loops };
+}
+
+export async function deleteOrganizationHard(
+  db: GateSaveDb,
+  params: {
+    orgId: string;
+    actorRole: 'owner' | 'admin' | 'member' | 'demo';
+    confirmOrgName: string;
+  },
+): Promise<
+  | { ok: true; orgId: string }
+  | { ok: false; status: 400 | 403 | 404; error: string }
+> {
+  if (params.actorRole !== 'owner' && params.actorRole !== 'admin') {
+    return {
+      ok: false,
+      status: 403,
+      error: 'Only organization owners or admins can delete an organization.',
+    };
+  }
+
+  const orgRows = await db
+    .select()
+    .from(organizations)
+    .where(eq(organizations.id, params.orgId))
+    .limit(1);
+
+  const org = orgRows[0];
+  if (!org) {
+    return { ok: false, status: 404, error: 'Organization not found.' };
+  }
+
+  if (org.isDemo) {
+    return {
+      ok: false,
+      status: 403,
+      error: 'Demo organization cannot be deleted.',
+    };
+  }
+
+  if (params.confirmOrgName !== org.name) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Confirmation text does not match the exact organization name.',
+    };
+  }
+
+  // Hard delete in ONE transaction across every org-scoped table (does not rely on CASCADE)
+  await db.transaction(async (tx) => {
+    await tx.delete(shadowEvals).where(eq(shadowEvals.orgId, params.orgId));
+    await tx.delete(loopEvents).where(eq(loopEvents.orgId, params.orgId));
+    await tx.delete(requestLogs).where(eq(requestLogs.orgId, params.orgId));
+    await tx.delete(routingRules).where(eq(routingRules.orgId, params.orgId));
+    await tx.delete(customerBudgets).where(eq(customerBudgets.orgId, params.orgId));
+    await tx.delete(providerKeys).where(eq(providerKeys.orgId, params.orgId));
+    await tx.delete(virtualKeys).where(eq(virtualKeys.orgId, params.orgId));
+    await tx.delete(users).where(eq(users.orgId, params.orgId));
+    await tx.delete(organizations).where(eq(organizations.id, params.orgId));
+  });
+
+  return { ok: true, orgId: params.orgId };
 }

@@ -136,6 +136,14 @@ export default function SignupPage() {
             Sign in
           </Link>
         </p>
+        <div className="mt-3 flex justify-center gap-4 text-[11px] text-text-muted">
+          <Link href="/privacy" className="hover:text-text-primary">
+            Privacy Policy
+          </Link>
+          <Link href="/terms" className="hover:text-text-primary">
+            Terms of Service
+          </Link>
+        </div>
       </Card>
     </main>
   );

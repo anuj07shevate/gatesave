@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Copy, Check, Plus, Trash2 } from 'lucide-react';
 import { formatMicroUsd, MODEL_PRICING, type ProviderId } from '@gatesave/shared';
+import { DeleteOrgDangerZone } from '@/components/dashboard/DeleteOrgDangerZone';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
@@ -612,6 +613,8 @@ export default function KeysAndBudgetsPage() {
               )}
             </Card>
           </div>
+
+          {org && <DeleteOrgDangerZone orgName={org.name} isDemo={org.isDemo} />}
         </>
       )}
     </div>

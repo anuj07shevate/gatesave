@@ -1,4 +1,5 @@
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { migrate } from 'drizzle-orm/libsql/migrator';
@@ -610,5 +611,68 @@ describe('GateSave Proxy Core (Phase 2)', () => {
       },
     });
     expect(blockedCors.headers.get('access-control-allow-origin')).toBeNull();
+  });
+
+  it('purges org-scoped cache entries via authenticated internal endpoint', async () => {
+    const { rawKey: keyA } = await seedOrgAndKey(db, { id: 'org_purge_a', slug: 'purge-a' });
+    const { rawKey: keyB } = await seedOrgAndKey(db, { id: 'org_purge_b', slug: 'purge-b' });
+    const env = makeTestEnv();
+    const { app } = createProxyApp(env, { db });
+
+    const payload = {
+      model: 'mock-mini',
+      temperature: 0,
+      messages: [{ role: 'user', content: 'Cache before purge' }],
+      gatesave: { mock_latency_ms: 0 },
+    };
+
+    await app.request('/v1/chat/completions', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${keyA}`, 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    await app.request('/v1/chat/completions', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${keyB}`, 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+
+    const unauthPurge = await app.request('/v1/internal/org-cache-purge', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ orgId: 'org_purge_a' }),
+    });
+    expect(unauthPurge.status).toBe(401);
+
+    const sig = crypto
+      .createHmac('sha256', env.ENCRYPTION_KEY)
+      .update('purge:org_purge_a')
+      .digest('hex');
+    const authPurge = await app.request('/v1/internal/org-cache-purge', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-gatesave-internal-auth': sig,
+      },
+      body: JSON.stringify({ orgId: 'org_purge_a' }),
+    });
+    expect(authPurge.status).toBe(200);
+    const purgeJson = (await authPurge.json()) as { ok: boolean; purgedCacheEntries: number };
+    expect(purgeJson.purgedCacheEntries).toBe(1);
+
+    // Org A must now MISS, while Org B still HITs
+    const afterA = await app.request('/v1/chat/completions', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${keyA}`, 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    expect(afterA.headers.get('x-gatesave-cache')).toBe('MISS');
+
+    const afterB = await app.request('/v1/chat/completions', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${keyB}`, 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    expect(afterB.headers.get('x-gatesave-cache')).toBe('HIT');
   });
 });
