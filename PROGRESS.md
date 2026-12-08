@@ -1,5 +1,19 @@
 # GateSave Progress
 
+## Legal & Compliance Polish + Production Deployment — COMPLETE
+**Date:** 2026-12-08
+
+### Done
+- Added `/privacy` (`apps/web/src/app/(marketing)/privacy/page.tsx`) and `/terms` (`apps/web/src/app/(marketing)/terms/page.tsx`) using the dark design system tokens, `"Last updated: December 8, 2026"` badge, `"Draft - not legal advice - pending legal review"` banner, and bracketed placeholders (`[COMPANY LEGAL NAME]`, `[ADDRESS]`, `[CONTACT EMAIL]`, `[JURISDICTION]`, `[PLACEHOLDER]`, `[Vercel, Render, Turso]`).
+- Linked `/privacy` and `/terms` in `MarketingFooter`, `/login`, and `/signup`.
+- Implemented **Delete Organization** danger zone (`apps/web/src/components/dashboard/DeleteOrgDangerZone.tsx`) on `/dashboard/keys`:
+  - Red danger-bordered card, confirmation dialog listing all deleted tables, exact org-name typing requirement, loading/error states, and keyboard-focus accessible `"Disabled in demo mode"` tooltip when `isDemo` is true.
+  - Server-side `DELETE /api/dashboard/organization` enforcing authenticated session, `owner`/`admin` role, session-derived `orgId`, same-origin + `x-gatesave-csrf: 1` CSRF verification (`apps/web/src/lib/csrf.ts`), `403` refusal for Demo Org, single-transaction explicit hard-delete across all 9 tables (`deleteOrganizationHard`), session invalidation, proxy org cache/loop-breaker purge (`POST /v1/internal/org-cache-purge`), metadata-only audit log, and redirect to `/?notice=org-deleted`.
+- Added 5 new tests (`apps/web/src/__tests__/org-deletion.test.ts` + proxy cache purge test in `apps/proxy/src/__tests__/proxy.test.ts`); 24/24 tests passing.
+- Deployed and verified live on **Turso** + **Render** (`https://gatesave-proxy.onrender.com`) + **Vercel** (`https://gatesave.vercel.app`).
+
+---
+
 ## Phase 6: Deployment Prep ($0 Free Tiers) — COMPLETE
 **Date:** 2026-12-08
 
