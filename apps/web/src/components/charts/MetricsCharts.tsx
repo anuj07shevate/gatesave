@@ -10,6 +10,13 @@ import {
   YAxis,
 } from 'recharts';
 
+export const CHART_SERIES_COLORS = [
+  'var(--accent)',
+  'var(--info)',
+  'var(--accent-soft)',
+  'var(--text-muted)',
+] as const;
+
 export interface DailySeriesPoint {
   date: string;
   spendUsd: number;

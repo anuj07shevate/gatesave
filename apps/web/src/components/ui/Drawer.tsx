@@ -47,7 +47,7 @@ export function Drawer({ open, onClose, title, subtitle, children }: DrawerProps
             size="sm"
             onClick={onClose}
             aria-label="Close drawer"
-            className="h-8 w-8 shrink-0 p-0"
+            className="icon-pop-glow h-8 w-8 shrink-0 p-0"
           >
             <X className="h-4 w-4" strokeWidth={1.75} />
           </Button>

@@ -48,8 +48,10 @@ export default function SignupPage() {
 
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6 py-12">
-      <div className="mb-6 flex items-center justify-center gap-2">
-        <ShieldCheck className="h-6 w-6 text-accent" strokeWidth={1.5} />
+      <div className="group mb-6 flex items-center justify-center gap-2.5">
+        <span className="icon-pop-glow flex h-9 w-9 items-center justify-center bg-bg-surface text-accent">
+          <ShieldCheck className="h-5 w-5" strokeWidth={1.6} aria-hidden="true" />
+        </span>
         <span className="text-lg font-semibold tracking-tight text-text-primary">GateSave</span>
       </div>
 
@@ -106,7 +108,7 @@ export default function SignupPage() {
           {error && (
             <div
               role="alert"
-              className="mt-4 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger"
+              className="mt-4 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger-text"
             >
               {error}
             </div>

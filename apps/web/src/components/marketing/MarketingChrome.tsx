@@ -57,9 +57,11 @@ export function MarketingNav() {
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
         <Link
           href="/"
-          className="flex items-center gap-2 font-semibold tracking-tight text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-lg px-1"
+          className="group flex items-center gap-2 font-semibold tracking-tight text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-lg px-1"
         >
-          <ShieldCheck className="h-5 w-5 text-accent" strokeWidth={1.5} aria-hidden="true" />
+          <span className="icon-pop-glow flex h-8 w-8 items-center justify-center bg-bg-surface text-accent">
+            <ShieldCheck className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+          </span>
           <span className="text-base">GateSave</span>
         </Link>
 
@@ -90,7 +92,7 @@ export function MarketingNav() {
           onClick={() => setMobileOpen((v) => !v)}
           aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
           aria-expanded={mobileOpen}
-          className="rounded-lg p-2 text-text-muted hover:bg-bg-raised hover:text-text-primary md:hidden"
+          className="icon-pop-glow-aqua p-2 text-text-muted hover:bg-bg-raised hover:text-text-primary md:hidden"
         >
           {mobileOpen ? (
             <X className="h-5 w-5" strokeWidth={1.5} />
@@ -138,9 +140,11 @@ export function MarketingFooter() {
   return (
     <footer className="border-t border-border-subtle bg-bg-base py-10">
       <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-6 px-4 text-xs text-text-muted sm:flex-row sm:items-center sm:px-6">
-        <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
+        <div className="group flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-2.5">
           <span className="flex items-center gap-2">
-            <ShieldCheck className="h-4 w-4 shrink-0 text-accent" strokeWidth={1.5} aria-hidden="true" />
+            <span className="icon-pop-glow flex h-7 w-7 shrink-0 items-center justify-center bg-bg-surface text-accent">
+              <ShieldCheck className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+            </span>
             <span className="font-semibold text-text-primary">GateSave</span>
           </span>
           <span className="text-text-muted">Multi-tenant LLM Cost, Latency &amp; Eval Gateway</span>

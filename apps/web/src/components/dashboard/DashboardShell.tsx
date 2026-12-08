@@ -81,7 +81,7 @@ export function DashboardShell({
             href={item.href}
             onClick={() => setMobileOpen(false)}
             className={cn(
-              'flex items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-medium transition-colors duration-150',
+              'group flex items-center gap-3 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors duration-150',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
               active
                 ? 'bg-bg-raised text-text-primary'
@@ -90,11 +90,17 @@ export function DashboardShell({
             )}
             title={isCollapsed ? item.label : undefined}
           >
-            <Icon
-              className={cn('h-4 w-4 shrink-0', active ? 'text-accent' : 'text-text-muted')}
-              strokeWidth={1.5}
+            <span
+              className={cn(
+                'icon-pop-glow flex h-7 w-7 shrink-0 items-center justify-center',
+                active
+                  ? 'border-accent/45 bg-accent/15 text-accent'
+                  : 'bg-bg-base/50 text-text-muted group-hover:text-accent',
+              )}
               aria-hidden="true"
-            />
+            >
+              <Icon className="h-3.5 w-3.5" strokeWidth={1.6} />
+            </span>
             {!isCollapsed && <span>{item.label}</span>}
           </Link>
         );
@@ -115,11 +121,13 @@ export function DashboardShell({
           <Link
             href="/"
             className={cn(
-              'flex items-center gap-2 font-semibold tracking-tight text-text-primary',
+              'group flex items-center gap-2 font-semibold tracking-tight text-text-primary',
               collapsed && 'mx-auto',
             )}
           >
-            <ShieldCheck className="h-5 w-5 shrink-0 text-accent" strokeWidth={1.5} />
+            <span className="icon-pop-glow flex h-7 w-7 shrink-0 items-center justify-center bg-bg-raised/70 text-accent">
+              <ShieldCheck className="h-4 w-4" strokeWidth={1.75} />
+            </span>
             {!collapsed && <span className="text-sm">GateSave</span>}
           </Link>
           {!collapsed && (
@@ -127,7 +135,7 @@ export function DashboardShell({
               type="button"
               onClick={() => setCollapsed(true)}
               aria-label="Collapse sidebar"
-              className="rounded-lg p-1 text-text-muted hover:bg-bg-raised hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              className="icon-pop-glow-aqua p-1.5 text-text-muted hover:bg-bg-raised hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <ChevronLeft className="h-4 w-4" strokeWidth={1.5} />
             </button>
@@ -142,7 +150,7 @@ export function DashboardShell({
               type="button"
               onClick={() => setCollapsed(false)}
               aria-label="Expand sidebar"
-              className="rounded-lg p-2 text-text-muted hover:bg-bg-raised hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              className="icon-pop-glow-aqua p-2 text-text-muted hover:bg-bg-raised hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <ChevronRight className="h-4 w-4" strokeWidth={1.5} />
             </button>
@@ -168,7 +176,7 @@ export function DashboardShell({
                 type="button"
                 onClick={() => setMobileOpen(false)}
                 aria-label="Close navigation menu"
-                className="rounded-lg p-1 text-text-muted hover:bg-bg-raised"
+                className="icon-pop-glow-aqua p-1.5 text-text-muted hover:bg-bg-raised hover:text-text-primary"
               >
                 <X className="h-4 w-4" strokeWidth={1.5} />
               </button>
@@ -186,7 +194,7 @@ export function DashboardShell({
               type="button"
               onClick={() => setMobileOpen(true)}
               aria-label="Open navigation menu"
-              className="rounded-lg p-1.5 text-text-muted hover:bg-bg-raised md:hidden"
+              className="icon-pop-glow-aqua p-1.5 text-text-muted hover:bg-bg-raised hover:text-text-primary md:hidden"
             >
               <Menu className="h-5 w-5" strokeWidth={1.5} />
             </button>

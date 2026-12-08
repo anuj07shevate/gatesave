@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react';
 import { Card } from './Card';
 import { cn } from '@/lib/cn';
@@ -11,13 +12,15 @@ export interface StatCardProps {
   deltaDirection?: 'up' | 'down' | 'flat';
   deltaTone?: 'success' | 'warn' | 'danger' | 'info' | 'neutral';
   hint?: string;
+  icon?: ReactNode;
+  iconTone?: 'copper' | 'aqua';
 }
 
 const DELTA_COLOR: Record<NonNullable<StatCardProps['deltaTone']>, string> = {
-  success: 'text-accent bg-accent/10 border-accent/25',
-  warn: 'text-warn bg-warn/10 border-warn/25',
-  danger: 'text-danger bg-danger/10 border-danger/25',
-  info: 'text-info bg-info/10 border-info/25',
+  success: 'text-accent-soft bg-accent/12 border-accent/35',
+  warn: 'text-warn bg-warn/12 border-warn/30',
+  danger: 'text-danger-text bg-danger/15 border-danger/35',
+  info: 'text-info-text bg-info/15 border-info/35',
   neutral: 'text-text-muted bg-bg-raised border-border-subtle',
 };
 
@@ -28,6 +31,8 @@ export function StatCard({
   deltaDirection = 'flat',
   deltaTone = 'neutral',
   hint,
+  icon,
+  iconTone = 'copper',
 }: StatCardProps) {
   const Icon =
     deltaDirection === 'up'
@@ -37,8 +42,23 @@ export function StatCard({
         : Minus;
 
   return (
-    <Card className="flex flex-col justify-start gap-2.5">
-      <div className="text-xs font-medium text-text-muted">{label}</div>
+    <Card className="group flex flex-col justify-start gap-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="text-xs font-medium text-text-muted">{label}</div>
+        {icon && (
+          <div
+            className={cn(
+              'flex h-7 w-7 shrink-0 items-center justify-center bg-bg-raised/70',
+              iconTone === 'aqua'
+                ? 'icon-pop-glow-aqua text-info-text'
+                : 'icon-pop-glow text-accent',
+            )}
+            aria-hidden="true"
+          >
+            {icon}
+          </div>
+        )}
+      </div>
       <div className="flex items-baseline justify-between gap-2">
         <div className="font-mono text-[28px] font-semibold leading-tight tracking-tight text-text-primary tabular-nums">
           {value}

@@ -1,5 +1,6 @@
 'use client';
 
+import { Activity, ShieldAlert, Sparkles, Zap } from 'lucide-react';
 import { formatMicroUsd } from '@gatesave/shared';
 import {
   LatencyChart,
@@ -44,6 +45,8 @@ export function HeroDashboardPreview({ data }: { data: PreviewData }) {
           value={formatMicroUsd(data.totalSpendMicroUsd)}
           delta={`${data.totalRequests} reqs`}
           deltaTone="info"
+          icon={<Activity className="h-3.5 w-3.5" strokeWidth={1.6} />}
+          iconTone="aqua"
         />
         <StatCard
           label="Total Saved"
@@ -51,6 +54,8 @@ export function HeroDashboardPreview({ data }: { data: PreviewData }) {
           delta={`${data.cacheRatePct}% cached`}
           deltaTone="success"
           deltaDirection="up"
+          icon={<Sparkles className="h-3.5 w-3.5" strokeWidth={1.6} />}
+          iconTone="copper"
         />
         <StatCard
           label="Avg Latency"
@@ -58,12 +63,16 @@ export function HeroDashboardPreview({ data }: { data: PreviewData }) {
           delta="Cache <20ms"
           deltaTone="info"
           deltaDirection="down"
+          icon={<Zap className="h-3.5 w-3.5" strokeWidth={1.6} />}
+          iconTone="aqua"
         />
         <StatCard
           label="Prevented Loops"
           value={String(data.preventedLoops)}
           delta="Halted at 429"
           deltaTone="danger"
+          icon={<ShieldAlert className="h-3.5 w-3.5" strokeWidth={1.6} />}
+          iconTone="copper"
         />
       </div>
 

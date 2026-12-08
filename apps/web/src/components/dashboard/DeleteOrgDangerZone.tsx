@@ -68,7 +68,7 @@ export function DeleteOrgDangerZone({
       <Card className="border-danger/50">
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div className="space-y-1">
-            <div className="flex items-center gap-2 text-sm font-semibold text-danger">
+            <div className="flex items-center gap-2 text-sm font-semibold text-danger-text">
               <AlertTriangle className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
               Danger Zone — Delete Organization
             </div>
@@ -134,7 +134,7 @@ export function DeleteOrgDangerZone({
         >
           <Card className="w-full max-w-md border-danger/50 p-6 shadow-2xl">
             <div className="flex items-start justify-between gap-4">
-              <div className="flex items-center gap-2 text-base font-semibold text-danger">
+              <div className="flex items-center gap-2 text-base font-semibold text-danger-text">
                 <AlertTriangle className="h-5 w-5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
                 <h2 id="delete-org-dialog-title">Delete Organization</h2>
               </div>
@@ -145,7 +145,7 @@ export function DeleteOrgDangerZone({
                 disabled={loading}
                 onClick={() => setDialogOpen(false)}
                 aria-label="Close confirmation dialog"
-                className="h-8 w-8 p-0"
+                className="icon-pop-glow h-8 w-8 p-0"
               >
                 <X className="h-4 w-4" strokeWidth={1.75} />
               </Button>
@@ -167,7 +167,7 @@ export function DeleteOrgDangerZone({
             {error && (
               <div
                 role="alert"
-                className="mt-4 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger"
+                className="mt-4 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger-text"
               >
                 {error}
               </div>

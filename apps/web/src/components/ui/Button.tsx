@@ -12,13 +12,13 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    'bg-accent text-accent-ink hover:opacity-90 border border-transparent font-semibold',
+    'bg-accent text-accent-ink hover:bg-accent-hover border border-transparent font-semibold',
   secondary:
     'bg-bg-raised text-text-primary hover:bg-bg-raised/80 border border-border-subtle font-medium',
   ghost:
     'bg-transparent text-text-muted hover:text-text-primary hover:bg-bg-raised/50 border border-transparent font-medium',
   danger:
-    'bg-danger/15 text-danger hover:bg-danger/25 border border-danger/40 font-medium',
+    'bg-danger/15 text-danger-text hover:bg-danger/25 border border-danger/45 font-medium',
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {

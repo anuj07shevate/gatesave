@@ -377,6 +377,7 @@ export default function KeysAndBudgetsPage() {
                 <Button
                   size="sm"
                   variant="secondary"
+                  className="icon-pop-glow"
                   onClick={() => {
                     void navigator.clipboard?.writeText(createdRawKey);
                     setCopiedKey(true);
@@ -470,8 +471,9 @@ export default function KeysAndBudgetsPage() {
                           size="sm"
                           onClick={() => void handleRevokeVirtualKey(r.id)}
                           aria-label={`Revoke ${r.name}`}
+                          className="icon-pop-glow h-8 w-8 p-0"
                         >
-                          <Trash2 className="h-3.5 w-3.5 text-danger" strokeWidth={1.5} />
+                          <Trash2 className="h-3.5 w-3.5 text-danger-text" strokeWidth={1.5} />
                         </Button>
                       ) : null,
                   },
@@ -600,7 +602,7 @@ export default function KeysAndBudgetsPage() {
                     header: 'Hard Cap',
                     align: 'right',
                     render: (b) => (
-                      <span className="font-mono text-xs text-danger tabular-nums">
+                      <span className="font-mono text-xs text-danger-text tabular-nums">
                         {formatMicroUsd(b.hardLimitMicroUsd)}
                       </span>
                     ),
@@ -626,8 +628,9 @@ export default function KeysAndBudgetsPage() {
                           size="sm"
                           onClick={() => void handleDeleteBudget(b.id)}
                           aria-label={`Delete budget for ${b.customerId}`}
+                          className="icon-pop-glow h-8 w-8 p-0"
                         >
-                          <Trash2 className="h-3.5 w-3.5 text-danger" strokeWidth={1.5} />
+                          <Trash2 className="h-3.5 w-3.5 text-danger-text" strokeWidth={1.5} />
                         </Button>
                       ) : null,
                   },
@@ -710,8 +713,9 @@ export default function KeysAndBudgetsPage() {
                             size="sm"
                             onClick={() => void handleDeleteProviderKey(pk.id)}
                             aria-label={`Delete ${pk.label}`}
+                            className="icon-pop-glow h-8 w-8 p-0"
                           >
-                            <Trash2 className="h-3.5 w-3.5 text-danger" strokeWidth={1.5} />
+                            <Trash2 className="h-3.5 w-3.5 text-danger-text" strokeWidth={1.5} />
                           </Button>
                         )}
                       </div>

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import { Activity, ShieldAlert, Sparkles, Zap } from 'lucide-react';
 import { formatMicroUsd } from '@gatesave/shared';
 import { LatencyChart, SpendSavingsChart, type DailySeriesPoint } from '@/components/charts/MetricsCharts';
 import { Badge } from '@/components/ui/Badge';
@@ -125,6 +126,8 @@ export default function DashboardOverviewPage() {
               deltaTone="info"
               deltaDirection="flat"
               hint={`Last ${days} days across active keys`}
+              icon={<Activity className="h-3.5 w-3.5" strokeWidth={1.6} />}
+              iconTone="aqua"
             />
             <StatCard
               label="Total Saved"
@@ -133,6 +136,8 @@ export default function DashboardOverviewPage() {
               deltaTone="success"
               deltaDirection="up"
               hint={`Cache ${formatMicroUsd(data.savedCacheMicroUsd)} · Downgrades ${formatMicroUsd(data.savedDowngradeMicroUsd)} · Loops ${formatMicroUsd(data.savedLoopMicroUsd)}`}
+              icon={<Sparkles className="h-3.5 w-3.5" strokeWidth={1.6} />}
+              iconTone="copper"
             />
             <StatCard
               label="Avg Latency"
@@ -141,6 +146,8 @@ export default function DashboardOverviewPage() {
               deltaTone="warn"
               deltaDirection="down"
               hint="Includes <20ms exact cache hits"
+              icon={<Zap className="h-3.5 w-3.5" strokeWidth={1.6} />}
+              iconTone="aqua"
             />
             <StatCard
               label="Prevented Loops"
@@ -149,6 +156,8 @@ export default function DashboardOverviewPage() {
               deltaTone={data.preventedLoops > 0 ? 'danger' : 'neutral'}
               deltaDirection="flat"
               hint="Halted via repeat & session cap"
+              icon={<ShieldAlert className="h-3.5 w-3.5" strokeWidth={1.6} />}
+              iconTone="copper"
             />
           </div>
 
@@ -158,7 +167,7 @@ export default function DashboardOverviewPage() {
                 <div>
                   <CardTitle>Daily Spend vs. Savings</CardTitle>
                   <CardDescription>
-                    Mint shows dollars saved; blue shows billed upstream spend.
+                    Copper shows dollars saved; aquamarine shows billed upstream spend.
                   </CardDescription>
                 </div>
                 <Badge tone="success">USD</Badge>

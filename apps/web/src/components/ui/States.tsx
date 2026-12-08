@@ -38,7 +38,7 @@ export function ErrorState({
       <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
         <div className="flex items-start gap-3">
           <AlertTriangle
-            className="mt-0.5 h-5 w-5 shrink-0 text-danger"
+            className="mt-0.5 h-5 w-5 shrink-0 text-danger-text"
             strokeWidth={1.5}
             aria-hidden="true"
           />

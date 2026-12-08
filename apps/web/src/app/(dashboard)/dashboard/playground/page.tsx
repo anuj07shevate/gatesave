@@ -235,8 +235,11 @@ export default function PlaygroundPage() {
                   size="sm"
                   variant={simMode === 'failover' ? 'primary' : 'secondary'}
                   onClick={() => setSimMode((m) => (m === 'failover' ? 'none' : 'failover'))}
+                  className="group"
                 >
-                  <Zap className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  <span className="icon-pop-glow-aqua inline-flex h-5 w-5 items-center justify-center">
+                    <Zap className="h-3 w-3" strokeWidth={1.6} />
+                  </span>
                   Failover (503 -&gt; backup)
                 </Button>
                 <Button
@@ -244,8 +247,11 @@ export default function PlaygroundPage() {
                   size="sm"
                   variant={simMode === 'budget' ? 'primary' : 'secondary'}
                   onClick={() => setSimMode((m) => (m === 'budget' ? 'none' : 'budget'))}
+                  className="group"
                 >
-                  <ShieldAlert className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  <span className="icon-pop-glow inline-flex h-5 w-5 items-center justify-center">
+                    <ShieldAlert className="h-3 w-3" strokeWidth={1.6} />
+                  </span>
                   Budget-Cap Downgrade
                 </Button>
                 <Button
@@ -253,8 +259,11 @@ export default function PlaygroundPage() {
                   size="sm"
                   variant={simMode === 'loop' ? 'danger' : 'secondary'}
                   onClick={() => setSimMode((m) => (m === 'loop' ? 'none' : 'loop'))}
+                  className="group"
                 >
-                  <Repeat className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  <span className="icon-pop-glow inline-flex h-5 w-5 items-center justify-center">
+                    <Repeat className="h-3 w-3" strokeWidth={1.6} />
+                  </span>
                   Loop-Breaker (6x burst)
                 </Button>
               </div>

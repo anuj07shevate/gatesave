@@ -210,13 +210,13 @@ export default async function LandingPage({
             </div>
             <div>
               <div className="text-xs text-text-muted">Prevented Agent Loops</div>
-              <div className="mt-1 font-mono text-2xl font-semibold text-danger tabular-nums">
+              <div className="mt-1 font-mono text-2xl font-semibold text-danger-text tabular-nums">
                 {preview.preventedLoops}
               </div>
             </div>
             <div>
               <div className="text-xs text-text-muted">Cache Hit Latency</div>
-              <div className="mt-1 font-mono text-2xl font-semibold text-info tabular-nums">
+              <div className="mt-1 font-mono text-2xl font-semibold text-info-text tabular-nums">
                 &lt;20 ms
               </div>
             </div>
@@ -253,9 +253,16 @@ export default async function LandingPage({
             {FEATURES.map((feat, idx) => {
               const Icon = feat.icon;
               const spanClass = idx < 2 ? 'md:col-span-3' : 'md:col-span-2';
+              const isAqua = idx === 2 || idx === 3;
               return (
-                <Card key={feat.title} className={`flex flex-col gap-3 ${spanClass}`}>
-                  <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-border-subtle bg-bg-raised text-accent">
+                <Card key={feat.title} className={`group flex flex-col gap-3 ${spanClass}`}>
+                  <div
+                    className={`flex h-9 w-9 items-center justify-center bg-bg-raised ${
+                      isAqua
+                        ? 'icon-pop-glow-aqua text-info-text'
+                        : 'icon-pop-glow text-accent'
+                    }`}
+                  >
                     <Icon className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
                   </div>
                   <h3 className="text-base font-semibold text-text-primary">{feat.title}</h3>
