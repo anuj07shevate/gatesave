@@ -127,7 +127,7 @@ export default function DashboardOverviewPage() {
               deltaDirection="flat"
               hint={`Last ${days} days across active keys`}
               icon={<Activity className="h-3.5 w-3.5" strokeWidth={1.6} />}
-              iconTone="plum"
+              iconTone="steel"
             />
             <StatCard
               label="Total Saved"
@@ -137,7 +137,7 @@ export default function DashboardOverviewPage() {
               deltaDirection="up"
               hint={`Cache ${formatMicroUsd(data.savedCacheMicroUsd)} · Downgrades ${formatMicroUsd(data.savedDowngradeMicroUsd)} · Loops ${formatMicroUsd(data.savedLoopMicroUsd)}`}
               icon={<Sparkles className="h-3.5 w-3.5" strokeWidth={1.6} />}
-              iconTone="cream"
+              iconTone="sunset"
             />
             <StatCard
               label="Avg Latency"
@@ -147,7 +147,7 @@ export default function DashboardOverviewPage() {
               deltaDirection="down"
               hint="Includes <20ms exact cache hits"
               icon={<Zap className="h-3.5 w-3.5" strokeWidth={1.6} />}
-              iconTone="plum"
+              iconTone="steel"
             />
             <StatCard
               label="Prevented Loops"
@@ -157,7 +157,7 @@ export default function DashboardOverviewPage() {
               deltaDirection="flat"
               hint="Halted via repeat & session cap"
               icon={<ShieldAlert className="h-3.5 w-3.5" strokeWidth={1.6} />}
-              iconTone="cream"
+              iconTone="sunset"
             />
           </div>
 
@@ -167,7 +167,7 @@ export default function DashboardOverviewPage() {
                 <div>
                   <CardTitle>Daily Spend vs. Savings</CardTitle>
                   <CardDescription>
-                    Cream gold shows dollars saved; plum shows billed upstream spend.
+                    Sunset orange shows dollars saved; steel blue shows billed upstream spend.
                   </CardDescription>
                 </div>
                 <Badge tone="success">USD</Badge>

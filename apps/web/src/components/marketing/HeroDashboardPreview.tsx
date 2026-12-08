@@ -46,7 +46,7 @@ export function HeroDashboardPreview({ data }: { data: PreviewData }) {
           delta={`${data.totalRequests} reqs`}
           deltaTone="info"
           icon={<Activity className="h-3.5 w-3.5" strokeWidth={1.6} />}
-          iconTone="plum"
+          iconTone="steel"
         />
         <StatCard
           label="Total Saved"
@@ -55,7 +55,7 @@ export function HeroDashboardPreview({ data }: { data: PreviewData }) {
           deltaTone="success"
           deltaDirection="up"
           icon={<Sparkles className="h-3.5 w-3.5" strokeWidth={1.6} />}
-          iconTone="cream"
+          iconTone="sunset"
         />
         <StatCard
           label="Avg Latency"
@@ -64,7 +64,7 @@ export function HeroDashboardPreview({ data }: { data: PreviewData }) {
           deltaTone="info"
           deltaDirection="down"
           icon={<Zap className="h-3.5 w-3.5" strokeWidth={1.6} />}
-          iconTone="plum"
+          iconTone="steel"
         />
         <StatCard
           label="Prevented Loops"
@@ -72,7 +72,7 @@ export function HeroDashboardPreview({ data }: { data: PreviewData }) {
           delta="Halted at 429"
           deltaTone="danger"
           icon={<ShieldAlert className="h-3.5 w-3.5" strokeWidth={1.6} />}
-          iconTone="cream"
+          iconTone="sunset"
         />
       </div>
 

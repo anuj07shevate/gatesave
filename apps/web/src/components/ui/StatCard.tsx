@@ -13,15 +13,15 @@ export interface StatCardProps {
   deltaTone?: 'success' | 'warn' | 'danger' | 'info' | 'neutral';
   hint?: string;
   icon?: ReactNode;
-  iconTone?: 'cream' | 'plum';
+  iconTone?: 'sunset' | 'steel';
 }
 
 const DELTA_COLOR: Record<NonNullable<StatCardProps['deltaTone']>, string> = {
-  success: 'text-accent bg-accent/12 border-accent/35',
-  warn: 'text-warn bg-warn/12 border-warn/30',
-  danger: 'text-danger bg-danger/15 border-danger/35',
-  info: 'text-info-text bg-accent-secondary/60 border-info/35',
-  neutral: 'text-text-muted bg-accent-secondary/50 border-border-subtle',
+  success: 'text-accent-soft bg-accent/12 border-accent/35',
+  warn: 'text-warn bg-warn/12 border-warn/35',
+  danger: 'text-danger-text bg-danger/15 border-danger/35',
+  info: 'text-info bg-info/15 border-info/35',
+  neutral: 'text-text-muted bg-bg-raised border-border-subtle',
 };
 
 export function StatCard({
@@ -32,7 +32,7 @@ export function StatCard({
   deltaTone = 'neutral',
   hint,
   icon,
-  iconTone = 'cream',
+  iconTone = 'sunset',
 }: StatCardProps) {
   const Icon =
     deltaDirection === 'up'
@@ -49,7 +49,7 @@ export function StatCard({
           <div
             className={cn(
               'icon-pop-glow flex h-7 w-7 shrink-0 items-center justify-center bg-bg-raised/70',
-              iconTone === 'plum' ? 'text-info-text' : 'text-accent',
+              iconTone === 'steel' ? 'text-info' : 'text-accent',
             )}
             aria-hidden="true"
           >

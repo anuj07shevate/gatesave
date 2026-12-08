@@ -253,12 +253,12 @@ export default async function LandingPage({
             {FEATURES.map((feat, idx) => {
               const Icon = feat.icon;
               const spanClass = idx < 2 ? 'md:col-span-3' : 'md:col-span-2';
-              const isPlum = idx === 2 || idx === 3;
+              const isSteel = idx === 2 || idx === 3;
               return (
                 <Card key={feat.title} className={`group flex flex-col gap-3 ${spanClass}`}>
                   <div
                     className={`icon-pop-glow flex h-9 w-9 items-center justify-center bg-bg-raised ${
-                      isPlum ? 'text-info-text' : 'text-accent'
+                      isSteel ? 'text-info' : 'text-accent'
                     }`}
                   >
                     <Icon className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
