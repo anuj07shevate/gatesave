@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build outputs
+dist/
+.next/
+out/
+build/
+
+# Local SQLite database
+dev.db
+dev.db-journal
+dev.db-wal
+dev.db-shm
+*.db
+*.db-wal
+*.db-shm
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# Logs & test artifacts
+npm-debug.log*
+coverage/
+.turbo/
+.DS_Store
+Thumbs.db

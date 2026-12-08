@@ -1,0 +1,36 @@
+{
+  "name": "gatesave",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": "24.x",
+    "npm": ">=10.0.0"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n proxy,web -c cyan,green \"npm run dev --workspace=@gatesave/proxy\" \"npm run dev --workspace=@gatesave/web\"",
+    "build:packages": "npm run build --workspace=@gatesave/shared && npm run build --workspace=@gatesave/db",
+    "build": "npm run build:packages && npm run build --workspace=@gatesave/proxy && npm run build --workspace=@gatesave/web",
+    "typecheck": "npm run build:packages && npm run typecheck --workspace=@gatesave/shared && npm run typecheck --workspace=@gatesave/db && npm run typecheck --workspace=@gatesave/proxy && npm run typecheck --workspace=@gatesave/web",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "db:generate": "npm run db:generate --workspace=@gatesave/db",
+    "db:migrate": "npm run db:migrate --workspace=@gatesave/db",
+    "db:seed": "npm run db:seed --workspace=@gatesave/db"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "26.6.11",
+    "concurrently": "10.1.0",
+    "dotenv": "18.0.10",
+    "eslint": "10.16.0",
+    "globals": "17.15.0",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.75.0",
+    "vitest": "5.1.2"
+  }
+}
