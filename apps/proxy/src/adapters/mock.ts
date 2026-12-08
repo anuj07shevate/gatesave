@@ -39,6 +39,20 @@ function defaultMockLatency(model: string): number {
 }
 
 function buildDeterministicReply(request: ChatCompletionRequest, model: string): string {
+  const firstSystem = request.messages.find((m) => m.role === 'system');
+  const systemText = firstSystem ? extractTextContent(firstSystem.content) : '';
+  if (systemText.includes('GATESAVE_SHADOW_JUDGE_V1')) {
+    const userMsg = request.messages.find((m) => m.role === 'user');
+    const userText = userMsg ? extractTextContent(userMsg.content) : '';
+    const digest = crypto.createHash('sha256').update(userText).digest();
+    // Deterministic high-parity score 86..96 for mock shadow evals
+    const score = 86 + ((digest[0] ?? 6) % 11);
+    return JSON.stringify({
+      score,
+      reason: `Mock rubric parity evaluation (${model}): semantic intent, structure, and tool compatibility aligned.`,
+    });
+  }
+
   const promptText = request.messages.map((m) => extractTextContent(m.content)).join(' ').trim();
   const digest = crypto
     .createHash('sha256')

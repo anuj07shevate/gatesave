@@ -1,46 +1,35 @@
 # GateSave Progress
 
-## Phase 2: Core Proxy, Adapters, Caching, Budgets & Loop Breaker — COMPLETE
+## Phase 3: Shadow Testing & Eval Worker — COMPLETE
 **Date:** 2026-12-08
 
 ### Done
-- Added cryptographic utilities in `packages/db/src/crypto.ts`: AES-256-GCM provider key encryption/decryption with `keyVersion` rotation (`ENCRYPTION_PREVIOUS_KEYS`), SHA-256 virtual key hashing, and `node:crypto` scrypt password hashing/verification.
-- Built OpenAI-format provider adapters in `apps/proxy/src/adapters/`:
-  - `OpenAiAdapter` (`openai.ts`)
-  - `AnthropicAdapter` (`anthropic.ts`, translating system/messages/tool_use/tool_result & SSE events)
-  - `GeminiAdapter` (`gemini.ts`, translating systemInstruction/contents/functionDeclarations/usageMetadata & SSE)
-  - `MockAdapter` (`mock.ts`, deterministic zero-cost provider with configurable latency and injectable 429/500/503 & failover simulation)
-  - Shared SSE parser and `pullFirstChunk` helper (`sse.ts`).
-- Built proxy middleware and services in `apps/proxy/src/services/`:
-  - `auth.ts`: virtual key auth (`Authorization: Bearer gs_live_...`) and AES-256-GCM provider key lookup/decryption, enforcing demo org Mock-only isolation.
-  - `rateLimit.ts`: per-virtual-key fixed-window (60s) RPM limiter.
-  - `cache.ts`: exact caching (`temperature === 0` or `gatesave.cache === true`), Redis via `ioredis` when `REDIS_URL` is set, else `lru-cache`, returning cached hits in `<20ms` at `$0`.
-  - `budgets.ts`: UTC calendar-month per-customer budgets (`x-customer-id`, scoped to `orgId`), pre-flight estimate (input tokens + `max_tokens`), auto-downgrade with `x-gatesave-downgraded: true` & `x-gatesave-original-model`, and clean `402` JSON when hard cap is exceeded.
-  - `loopBreaker.ts`: agent loop circuit breaker (`x-session-id`), halting with `429` JSON when `> loopMaxRepeats` (default `5`) normalized requests occur in `loopWindowSeconds` (default `60s`) or session spend exceeds `loopSessionCapMicroUsd` (default `$0.25`), logging to `loop_events`.
-  - `routing.ts`: active routing rule lookup and failover target resolution.
-  - `telemetry.ts`: non-blocking async request/loop logging with `storeBodies: false` by default and `flush()` for tests.
-- Wired `POST /v1/chat/completions` in `apps/proxy/src/app.ts` with JSON and SSE streaming, failover-before-first-byte (and clean SSE error event without failover if mid-stream failure occurs after first byte), and stream usage fallback (`~chars/4` + `costEstimated = true`).
-- Added 8 comprehensive integration/unit tests in `apps/proxy/src/__tests__/proxy.test.ts` covering encryption/rotation, Mock JSON/SSE + zero body storage, exact cache hit/miss & tenant isolation, budget auto-downgrade & hard-cap `402`, loop detection (repeat & spend cap), failover-before-first-byte vs mid-stream error, Anthropic/Gemini adapter translation, and demo org non-mock rejection.
-- Verified `npm run typecheck`, `npm run lint`, `npm test` (14/14), and `npm run build` all pass cleanly.
+- Added shared savings and confidence math in `packages/shared/src/savings.ts`:
+  - `MIN_SHADOW_SAMPLES = 30` threshold enforced before surfacing 1-Click Savings recommendations.
+  - `computeShadowConfidencePct` using sample coverage and score standard deviation.
+  - `projectMonthlySpendMicroUsd` and `buildSavingsRecommendation` using integer micro-dollar arithmetic.
+- Built `ShadowEvaluator` in `apps/proxy/src/services/shadow.ts`:
+  - Bounded-concurrency async replay queue (`SHADOW_CONCURRENCY`, max queue depth 200) executing fire-and-forget after live responses without slowing or failing live requests.
+  - Per-route sampling % (`shadowSampleRatePct`, default 10%), fixed 100-point rubric (`SHADOW_JUDGE_RUBRIC_PROMPT`), strict `judgeModel !== candidateModel` enforcement (`selectJudgeModel`), and robust JSON/numeric judge output parsing (`parseJudgeResult`).
+- Extended `MockAdapter` to deterministically evaluate `GATESAVE_SHADOW_JUDGE_V1` prompts so shadow evals run end-to-end with zero paid APIs.
+- Wired `ShadowEvaluator` into both JSON and SSE streaming paths in `apps/proxy/src/app.ts` when `routing_rules.shadowEnabled` is true (excluding cache hits and budget-downgraded requests).
+- Added unit/integration tests in `apps/proxy/src/__tests__/shadow.test.ts` (3 tests) verifying sampling, judge-differs-from-candidate invariant, async replay + DB logging with Mock Provider, and `>= 30` sample threshold + projected monthly savings calculation.
+- Verified `npm run typecheck`, `npm run lint`, `npm test` (17/17), and `npm run build` all pass cleanly.
 
 ### Key Decisions
-- **First-chunk pre-pull for streaming failover**: `ProviderAdapter.stream()` awaits `pullFirstChunk` before returning `200 text/event-stream` headers to the client, guaranteeing failover only occurs before the first byte is committed; mid-stream errors after first byte emit a structured SSE `error` event + `[DONE]` without failing over.
-- **In-memory MVP state**: `LoopBreaker` and `InMemoryRateLimiter` hold per-process state (explicitly documented as single-instance MVP limitation).
+- **Mock judge rubric marker**: Using `GATESAVE_SHADOW_JUDGE_V1` in the judge system prompt allows `MockAdapter` to execute the entire candidate-replay -> judge-call -> JSON-parse -> `shadow_evals` persistence pipeline without special-casing `ShadowEvaluator`.
+- **Fallback to `mock-judge` when external judge key is unavailable**: If an org (e.g. demo org) lacks a key for an external judge model, `ShadowEvaluator` falls back to `mock-judge` (or `mock-standard` if candidate is `mock-judge`), preserving `judgeModel !== candidateModel`.
 
 ### Known Issues / Deferred Scope
-- Shadow testing & LLM-as-judge eval worker (`onCompleted` hook already wired in `apps/proxy/src/app.ts`) will be implemented in Phase 3.
-- Dashboard UI, auth session cookies, and Playground forwarder will be implemented in Phase 4.
+- Dashboard UI, auth session cookies, 1-Click Savings "Apply route switch" UI/API, and Live Playground will be built in Phase 4.
 
 ### Next Steps
-- **Phase 3**: Implement shadow testing and eval worker:
-  - Bounded-concurrency replay queue (`SHADOW_CONCURRENCY`) firing after live response is sent
-  - Per-route sampling % (`shadowSampleRatePct`, default 10%)
-  - LLM-as-judge parity scoring (0–100) with fixed rubric ensuring `judgeModel !== candidateModel`
-  - Projected monthly savings calculation from real traffic volume + `>= 30` sample threshold + confidence calculation
-  - Unit/integration tests using Mock Provider.
+- **Phase 4**: Build design system components (`Button`, `Card`, `Badge`, `Table`, `Drawer`, `StatCard`, Recharts wrappers) and the full dark-mode dashboard in `apps/web` (auth, Overview, 1-Click Savings, Virtual Keys & Customer Budgets, Provider Keys & Org Settings, Request Logs + inspect drawer, Live Playground).
 
 ---
 
+## Phase 2: Core Proxy, Adapters, Caching, Budgets & Loop Breaker — COMPLETE
+- Completed OpenAI, Anthropic, Gemini, and Mock adapters (JSON + SSE), exact cache (Redis/LRU), failover-before-first-byte, UTC monthly customer budgets with auto-downgrade, loop circuit breaker, and 8 proxy tests.
+
 ## Phase 1: Foundation & Monorepo Scaffold — COMPLETE
-**Date:** 2026-12-08
 - Completed monorepo setup, 9-table Drizzle schema, `@gatesave/shared` pricing & Zod schemas, `@gatesave/db` migrations, and `apps/proxy` + `apps/web` skeletons.

@@ -33,6 +33,7 @@ import {
 import { LoopBreaker } from './services/loopBreaker.js';
 import { InMemoryRateLimiter } from './services/rateLimit.js';
 import { resolveFailoverTarget, resolveRoute } from './services/routing.js';
+import { ShadowEvaluator } from './services/shadow.js';
 import { AsyncTelemetry } from './services/telemetry.js';
 
 export interface ProxyCompletionEvent {
@@ -56,6 +57,7 @@ export interface ProxyDeps {
   loopBreaker?: LoopBreaker;
   rateLimiter?: InMemoryRateLimiter;
   telemetry?: AsyncTelemetry;
+  shadowEvaluator?: ShadowEvaluator;
   onCompleted?: (event: ProxyCompletionEvent) => void;
 }
 
@@ -123,6 +125,7 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
   cache: ExactCache;
   loopBreaker: LoopBreaker;
   rateLimiter: InMemoryRateLimiter;
+  shadowEvaluator: ShadowEvaluator;
 } {
   const app = new Hono();
   const adapters = deps.adapters ?? createDefaultAdapters();
@@ -130,6 +133,12 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
   const loopBreaker = deps.loopBreaker ?? new LoopBreaker();
   const rateLimiter = deps.rateLimiter ?? new InMemoryRateLimiter();
   const telemetry = deps.telemetry ?? new AsyncTelemetry();
+  const shadowEvaluator =
+    deps.shadowEvaluator ??
+    new ShadowEvaluator({
+      adapters,
+      concurrency: env.SHADOW_CONCURRENCY,
+    });
   const keyRing = buildKeyRing(
     env.ENCRYPTION_KEY,
     env.ENCRYPTION_KEY_VERSION,
@@ -735,7 +744,7 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
                 ? 'failover'
                 : 'ok';
 
-          telemetry.logRequest(db, {
+          const requestLogId = telemetry.logRequest(db, {
             orgId: org.id,
             virtualKeyId: virtualKey.id,
             customerId: customerId ?? null,
@@ -762,6 +771,21 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
             promptBody: serializedPrompt,
             responseBody: storeBodies ? accumulatedText : null,
           });
+
+          if (!streamFailed && !downgraded && resolvedRoute.rule?.shadowEnabled) {
+            shadowEvaluator.maybeSchedule({
+              db,
+              org,
+              rule: resolvedRoute.rule,
+              requestLogId,
+              primaryModel: finalModel,
+              primaryResponseText: accumulatedText,
+              primaryCostMicroUsd: costMicroUsd,
+              primaryLatencyMs: latencyMs,
+              request,
+              keyRing,
+            });
+          }
         },
       });
 
@@ -929,6 +953,21 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
       responseBody: storeBodies ? JSON.stringify(completion) : null,
     });
 
+    if (!downgraded && resolvedRoute.rule?.shadowEnabled) {
+      shadowEvaluator.maybeSchedule({
+        db,
+        org,
+        rule: resolvedRoute.rule,
+        requestLogId,
+        primaryModel: finalModel,
+        primaryResponseText: completion.choices[0]?.message.content ?? '',
+        primaryCostMicroUsd: costMicroUsd,
+        primaryLatencyMs: latencyMs,
+        request,
+        keyRing,
+      });
+    }
+
     if (deps.onCompleted) {
       deps.onCompleted({
         orgId: org.id,
@@ -972,5 +1011,5 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
     );
   });
 
-  return { app, telemetry, cache, loopBreaker, rateLimiter };
+  return { app, telemetry, cache, loopBreaker, rateLimiter, shadowEvaluator };
 }
