@@ -3,7 +3,7 @@ services:
     name: gatesave-proxy
     runtime: node
     plan: free
-    buildCommand: npm install && npm run build:packages && npm run build --workspace=@gatesave/proxy
+    buildCommand: npm install --include=dev && npm run build:packages && npm run build --workspace=@gatesave/proxy
     startCommand: npm run start --workspace=@gatesave/proxy
     healthCheckPath: /health
     envVars:

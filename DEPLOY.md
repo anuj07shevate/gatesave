@@ -80,7 +80,6 @@ node -e "console.log('SESSION_SECRET=' + require('crypto').randomBytes(32).toStr
 
 | Variable | Value |
 | --- | --- |
-| `NODE_ENV` | `production` |
 | `DATABASE_URL` | `libsql://gatesave-prod-<your-org>.turso.io` |
 | `DATABASE_AUTH_TOKEN` | `<your-turso-token>` |
 | `SESSION_SECRET` | `<your-64-char-hex-session-secret>` |
@@ -88,6 +87,8 @@ node -e "console.log('SESSION_SECRET=' + require('crypto').randomBytes(32).toStr
 | `ENCRYPTION_KEY_VERSION` | `1` |
 | `PROXY_URL` | `https://gatesave-proxy.onrender.com` |
 | `DEMO_VIRTUAL_KEY` | `gs_live_demo000000000000000000000000` |
+
+*(Vercel sets `NODE_ENV=production` automatically; `apps/web/vercel.json` uses `npm install --include=dev` so workspace TypeScript builds succeed even if `NODE_ENV=production` is explicitly configured.)*
 
 4. Deploy and ensure `ALLOWED_ORIGIN` on Render matches your exact final Vercel URL (comma-separated if you also add a custom domain).
 
