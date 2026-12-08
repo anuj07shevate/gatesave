@@ -13,7 +13,9 @@
     "@gatesave/db": "*",
     "@gatesave/shared": "*",
     "@hono/node-server": "2.1.11",
-    "hono": "5.0.0"
+    "hono": "5.0.0",
+    "ioredis": "6.1.1",
+    "lru-cache": "11.5.4"
   },
   "devDependencies": {
     "tsx": "4.23.15"

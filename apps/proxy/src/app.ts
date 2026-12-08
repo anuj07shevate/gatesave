@@ -1,11 +1,142 @@
+import crypto from 'node:crypto';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
-import { getDb } from '@gatesave/db';
 import { sql } from 'drizzle-orm';
-import type { ProxyEnv } from '@gatesave/shared';
+import { buildKeyRing, getDb, type GateSaveDb, type KeyRing } from '@gatesave/db';
+import {
+  calculateCostMicroUsd,
+  chatCompletionRequestSchema,
+  estimateTokensFromText,
+  inferProviderFromModel,
+  type ChatCompletionRequest,
+  type OpenAiChatCompletionResponse,
+  type OpenAiStreamChunk,
+  type ProviderId,
+  type ProxyEnv,
+  type RequestStatus,
+} from '@gatesave/shared';
+import {
+  createDefaultAdapters,
+  extractTextContent,
+  ProviderHttpError,
+  type AdapterRegistry,
+  type AdapterStreamResult,
+} from './adapters/index.js';
+import { authenticateVirtualKey, resolveProviderApiKey } from './services/auth.js';
+import { evaluateCustomerBudget, recordCustomerSpend } from './services/budgets.js';
+import {
+  buildExactCacheKey,
+  createExactCache,
+  shouldUseExactCache,
+  type ExactCache,
+} from './services/cache.js';
+import { LoopBreaker } from './services/loopBreaker.js';
+import { InMemoryRateLimiter } from './services/rateLimit.js';
+import { resolveFailoverTarget, resolveRoute } from './services/routing.js';
+import { AsyncTelemetry } from './services/telemetry.js';
 
-export function createProxyApp(env: ProxyEnv): Hono {
+export interface ProxyCompletionEvent {
+  orgId: string;
+  requestLogId?: string;
+  routeKey: string;
+  requestedModel: string;
+  actualModel: string;
+  provider: ProviderId;
+  request: ChatCompletionRequest;
+  response: OpenAiChatCompletionResponse;
+  latencyMs: number;
+  costMicroUsd: number;
+  keyRing: KeyRing;
+}
+
+export interface ProxyDeps {
+  db?: GateSaveDb;
+  adapters?: AdapterRegistry;
+  cache?: ExactCache;
+  loopBreaker?: LoopBreaker;
+  rateLimiter?: InMemoryRateLimiter;
+  telemetry?: AsyncTelemetry;
+  onCompleted?: (event: ProxyCompletionEvent) => void;
+}
+
+function sanitizeHeaderValue(raw: string | undefined, maxLen = 128): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  return trimmed.slice(0, maxLen);
+}
+
+function isRetryableError(err: unknown): boolean {
+  if (err instanceof ProviderHttpError) {
+    return err.retryable;
+  }
+  if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+    return true;
+  }
+  return false;
+}
+
+function buildSseHeaders(extra: Record<string, string>): Headers {
+  const headers = new Headers({
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+  });
+  for (const [k, v] of Object.entries(extra)) {
+    headers.set(k, v);
+  }
+  return headers;
+}
+
+function createCachedSseStream(cached: OpenAiChatCompletionResponse): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder();
+  const content = cached.choices[0]?.message.content ?? '';
+  const created = Math.floor(Date.now() / 1000);
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      const first: OpenAiStreamChunk = {
+        id: cached.id,
+        object: 'chat.completion.chunk',
+        created,
+        model: cached.model,
+        choices: [{ index: 0, delta: { role: 'assistant', content }, finish_reason: null }],
+      };
+      const finalChunk: OpenAiStreamChunk = {
+        id: cached.id,
+        object: 'chat.completion.chunk',
+        created,
+        model: cached.model,
+        choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+        usage: cached.usage,
+      };
+      controller.enqueue(encoder.encode(`data: ${JSON.stringify(first)}\n\n`));
+      controller.enqueue(encoder.encode(`data: ${JSON.stringify(finalChunk)}\n\n`));
+      controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+      controller.close();
+    },
+  });
+}
+
+export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
+  app: Hono;
+  telemetry: AsyncTelemetry;
+  cache: ExactCache;
+  loopBreaker: LoopBreaker;
+  rateLimiter: InMemoryRateLimiter;
+} {
   const app = new Hono();
+  const adapters = deps.adapters ?? createDefaultAdapters();
+  const cache = deps.cache ?? createExactCache(env.REDIS_URL);
+  const loopBreaker = deps.loopBreaker ?? new LoopBreaker();
+  const rateLimiter = deps.rateLimiter ?? new InMemoryRateLimiter();
+  const telemetry = deps.telemetry ?? new AsyncTelemetry();
+  const keyRing = buildKeyRing(
+    env.ENCRYPTION_KEY,
+    env.ENCRYPTION_KEY_VERSION,
+    env.ENCRYPTION_PREVIOUS_KEYS,
+  );
+
+  const getActiveDb = (): GateSaveDb => deps.db ?? getDb().db;
 
   app.use(
     '/v1/*',
@@ -23,6 +154,7 @@ export function createProxyApp(env: ProxyEnv): Hono {
         'x-gatesave-downgraded',
         'x-gatesave-original-model',
         'x-gatesave-cache',
+        'x-gatesave-failover',
         'x-gatesave-request-id',
       ],
     }),
@@ -30,7 +162,7 @@ export function createProxyApp(env: ProxyEnv): Hono {
 
   app.get('/health', async (c) => {
     try {
-      const { db } = getDb();
+      const db = getActiveDb();
       await db.run(sql`SELECT 1`);
       return c.json({ status: 'ok', service: 'gatesave-proxy', db: 'connected' });
     } catch (error) {
@@ -46,16 +178,786 @@ export function createProxyApp(env: ProxyEnv): Hono {
     }
   });
 
-  app.post('/v1/chat/completions', (c) => {
-    return c.json(
-      {
-        error: {
-          message: 'Proxy completion pipeline is scheduled for Phase 2.',
-          type: 'not_implemented',
+  app.post('/v1/chat/completions', async (c) => {
+    const startedAt = Date.now();
+    const requestId = `gsreq_${crypto.randomBytes(8).toString('hex')}`;
+    const db = getActiveDb();
+
+    // 1. Virtual Key Authentication
+    const authCtx = await authenticateVirtualKey(db, c.req.header('authorization'));
+    if (!authCtx) {
+      return c.json(
+        {
+          error: {
+            message: 'Invalid or missing virtual key. Expected Authorization: Bearer gs_live_...',
+            type: 'authentication_error',
+          },
         },
-      },
-      501,
+        401,
+      );
+    }
+
+    const { org, virtualKey } = authCtx;
+    telemetry.touchVirtualKey(db, virtualKey.id);
+
+    // 2. Per-Key Rate Limiting
+    const rl = rateLimiter.check(virtualKey.id, virtualKey.rateLimitRpm);
+    if (!rl.allowed) {
+      return c.json(
+        {
+          error: {
+            message: `Rate limit exceeded (${rl.limit} RPM for key ${virtualKey.keyPrefix}).`,
+            type: 'rate_limit_error',
+          },
+        },
+        429,
+        {
+          'Retry-After': String(Math.max(1, Math.ceil((rl.resetAtMs - Date.now()) / 1000))),
+        },
+      );
+    }
+
+    // 3. Parse & Validate OpenAI-compatible payload
+    let rawBody: unknown;
+    try {
+      rawBody = await c.req.json();
+    } catch {
+      return c.json(
+        { error: { message: 'Request body must be valid JSON.', type: 'invalid_request_error' } },
+        400,
+      );
+    }
+
+    const parsedResult = chatCompletionRequestSchema.safeParse(rawBody);
+    if (!parsedResult.success) {
+      return c.json(
+        {
+          error: {
+            message: parsedResult.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '),
+            type: 'invalid_request_error',
+          },
+        },
+        400,
+      );
+    }
+
+    const request = parsedResult.data;
+    const customerId = sanitizeHeaderValue(c.req.header('x-customer-id'));
+    const sessionId = sanitizeHeaderValue(c.req.header('x-session-id'));
+    const headerRoute = sanitizeHeaderValue(c.req.header('x-gatesave-route'));
+    const routeKeyInput = headerRoute ?? request.gatesave?.route_key;
+    const storeBodies = org.storeBodies;
+    const serializedPrompt = storeBodies ? JSON.stringify(request.messages) : null;
+
+    // 4. Loop Circuit Breaker (if x-session-id provided)
+    let requestHash: string | null = null;
+    if (sessionId) {
+      const loopCheck = loopBreaker.checkAndTrack({
+        orgId: org.id,
+        sessionId,
+        request,
+        maxRepeats: org.loopMaxRepeats,
+        windowSeconds: org.loopWindowSeconds,
+        sessionCapMicroUsd: org.loopSessionCapMicroUsd,
+      });
+      requestHash = loopCheck.requestHash;
+
+      if (loopCheck.halted) {
+        const promptText = request.messages.map((m) => extractTextContent(m.content)).join('\n');
+        const estSaved = calculateCostMicroUsd(
+          request.model,
+          estimateTokensFromText(promptText),
+          request.max_tokens ?? 256,
+        );
+
+        telemetry.logLoopEvent(db, {
+          orgId: org.id,
+          virtualKeyId: virtualKey.id,
+          customerId: customerId ?? null,
+          sessionId,
+          reason: loopCheck.reason,
+          repeatCount: loopCheck.repeatCount,
+          sessionSpendMicroUsd: loopCheck.sessionSpendMicroUsd,
+          requestHash: loopCheck.requestHash,
+          model: request.model,
+          estimatedSavedMicroUsd: estSaved,
+        });
+
+        telemetry.logRequest(db, {
+          orgId: org.id,
+          virtualKeyId: virtualKey.id,
+          customerId: customerId ?? null,
+          sessionId,
+          routeKey: routeKeyInput ?? 'default',
+          requestedModel: request.model,
+          actualModel: request.model,
+          provider: inferProviderFromModel(request.model),
+          statusCode: 429,
+          status: 'loop_halted',
+          latencyMs: Date.now() - startedAt,
+          promptTokens: 0,
+          completionTokens: 0,
+          costMicroUsd: 0,
+          originalCostMicroUsd: estSaved,
+          savedMicroUsd: estSaved,
+          costEstimated: true,
+          cacheHit: false,
+          downgraded: false,
+          failoverUsed: false,
+          streamed: request.stream,
+          errorMessage: loopCheck.message,
+          requestHash: loopCheck.requestHash,
+          promptBody: serializedPrompt,
+          responseBody: null,
+        });
+
+        return c.json(
+          {
+            error: {
+              message: loopCheck.message,
+              type: 'loop_circuit_breaker',
+              code: loopCheck.reason,
+            },
+          },
+          429,
+        );
+      }
+    }
+
+    // 5. Route Resolution
+    const resolvedRoute = await resolveRoute({
+      db,
+      org,
+      requestedModel: request.model,
+      routeKey: routeKeyInput,
+    });
+
+    let actualModel = resolvedRoute.model;
+    let actualProvider = resolvedRoute.provider;
+    let downgraded = false;
+
+    // 6. Per-Customer Budget Evaluation & Auto-Downgrade
+    const budgetEval = await evaluateCustomerBudget({
+      db,
+      org,
+      customerId,
+      targetModel: actualModel,
+      request,
+    });
+
+    if (budgetEval.action === 'block') {
+      telemetry.logRequest(db, {
+        orgId: org.id,
+        virtualKeyId: virtualKey.id,
+        customerId: customerId ?? null,
+        sessionId: sessionId ?? null,
+        routeKey: resolvedRoute.routeKey,
+        requestedModel: request.model,
+        actualModel,
+        provider: actualProvider,
+        statusCode: budgetEval.statusCode,
+        status: 'budget_blocked',
+        latencyMs: Date.now() - startedAt,
+        promptTokens: 0,
+        completionTokens: 0,
+        costMicroUsd: 0,
+        originalCostMicroUsd: budgetEval.estimatedCostMicroUsd,
+        savedMicroUsd: 0,
+        costEstimated: true,
+        cacheHit: false,
+        downgraded: false,
+        failoverUsed: false,
+        streamed: request.stream,
+        errorMessage: budgetEval.reason,
+        requestHash,
+        promptBody: serializedPrompt,
+        responseBody: null,
+      });
+
+      return c.json(
+        {
+          error: {
+            message: budgetEval.reason,
+            type: 'budget_exceeded',
+            code: 'hard_cap_exceeded',
+          },
+        },
+        budgetEval.statusCode,
+      );
+    }
+
+    if (budgetEval.action === 'downgrade') {
+      actualModel = budgetEval.model;
+      actualProvider = inferProviderFromModel(actualModel);
+      downgraded = true;
+    }
+
+    const activeBudgetId = budgetEval.budget?.id ?? null;
+
+    // 7. Exact Cache Lookup
+    const cacheAllowed = shouldUseExactCache(request);
+    const cacheKey = cacheAllowed ? buildExactCacheKey(org.id, actualModel, request) : null;
+
+    if (cacheKey) {
+      const cached = await cache.get(cacheKey);
+      if (cached) {
+        const latencyMs = Date.now() - startedAt;
+        const origCost = calculateCostMicroUsd(
+          request.model,
+          cached.usage.prompt_tokens,
+          cached.usage.completion_tokens,
+        );
+
+        telemetry.logRequest(db, {
+          orgId: org.id,
+          virtualKeyId: virtualKey.id,
+          customerId: customerId ?? null,
+          sessionId: sessionId ?? null,
+          routeKey: resolvedRoute.routeKey,
+          requestedModel: request.model,
+          actualModel,
+          provider: actualProvider,
+          statusCode: 200,
+          status: 'cache_hit',
+          latencyMs,
+          promptTokens: cached.usage.prompt_tokens,
+          completionTokens: cached.usage.completion_tokens,
+          costMicroUsd: 0,
+          originalCostMicroUsd: origCost,
+          savedMicroUsd: origCost,
+          costEstimated: false,
+          cacheHit: true,
+          downgraded,
+          failoverUsed: false,
+          streamed: request.stream,
+          errorMessage: null,
+          requestHash,
+          promptBody: serializedPrompt,
+          responseBody: storeBodies ? JSON.stringify(cached) : null,
+        });
+
+        const resHeaders: Record<string, string> = {
+          'x-gatesave-cache': 'HIT',
+          'x-gatesave-request-id': requestId,
+        };
+        if (downgraded) {
+          resHeaders['x-gatesave-downgraded'] = 'true';
+          resHeaders['x-gatesave-original-model'] = request.model;
+        }
+
+        if (request.stream) {
+          return new Response(createCachedSseStream(cached), {
+            status: 200,
+            headers: buildSseHeaders(resHeaders),
+          });
+        }
+        return c.json(cached, 200, resHeaders);
+      }
+    }
+
+    // 8. Resolve Primary Provider API Key
+    const primaryKeyResult = await resolveProviderApiKey({
+      db,
+      org,
+      provider: actualProvider,
+      keyRing,
+    });
+    if (!primaryKeyResult.ok) {
+      telemetry.logRequest(db, {
+        orgId: org.id,
+        virtualKeyId: virtualKey.id,
+        customerId: customerId ?? null,
+        sessionId: sessionId ?? null,
+        routeKey: resolvedRoute.routeKey,
+        requestedModel: request.model,
+        actualModel,
+        provider: actualProvider,
+        statusCode: primaryKeyResult.status,
+        status: 'error',
+        latencyMs: Date.now() - startedAt,
+        promptTokens: 0,
+        completionTokens: 0,
+        costMicroUsd: 0,
+        originalCostMicroUsd: 0,
+        savedMicroUsd: 0,
+        costEstimated: false,
+        cacheHit: false,
+        downgraded,
+        failoverUsed: false,
+        streamed: request.stream,
+        errorMessage: primaryKeyResult.message,
+        requestHash,
+        promptBody: serializedPrompt,
+        responseBody: null,
+      });
+      return c.json(
+        { error: { message: primaryKeyResult.message, type: 'configuration_error' } },
+        primaryKeyResult.status as 400 | 403 | 500,
+      );
+    }
+
+    // Helper to attempt failover target if primary throws a retryable error
+    const tryResolveFailover = async (): Promise<{
+      provider: ProviderId;
+      model: string;
+      apiKey: string;
+    } | null> => {
+      const target = resolveFailoverTarget(org, actualModel);
+      if (!target) return null;
+      const keyRes = await resolveProviderApiKey({
+        db,
+        org,
+        provider: target.provider,
+        keyRing,
+      });
+      if (!keyRes.ok) return null;
+      return { provider: target.provider, model: target.model, apiKey: keyRes.apiKey };
+    };
+
+    // 9a. Streaming Execution Path (Failover ONLY before first byte)
+    if (request.stream) {
+      let streamResult: AdapterStreamResult;
+      let finalProvider = actualProvider;
+      let finalModel = actualModel;
+      let failoverUsed = false;
+
+      try {
+        streamResult = await adapters[actualProvider].stream({
+          request,
+          model: actualModel,
+          apiKey: primaryKeyResult.apiKey,
+          attemptIndex: 0,
+        });
+      } catch (primaryErr) {
+        if (isRetryableError(primaryErr)) {
+          const backup = await tryResolveFailover();
+          if (backup) {
+            try {
+              streamResult = await adapters[backup.provider].stream({
+                request,
+                model: backup.model,
+                apiKey: backup.apiKey,
+                attemptIndex: 1,
+              });
+              finalProvider = backup.provider;
+              finalModel = backup.model;
+              failoverUsed = true;
+            } catch (backupErr) {
+              const status = backupErr instanceof ProviderHttpError ? backupErr.status : 502;
+              const msg = backupErr instanceof Error ? backupErr.message : 'Failover upstream failed';
+              telemetry.logRequest(db, {
+                orgId: org.id,
+                virtualKeyId: virtualKey.id,
+                customerId: customerId ?? null,
+                sessionId: sessionId ?? null,
+                routeKey: resolvedRoute.routeKey,
+                requestedModel: request.model,
+                actualModel: backup.model,
+                provider: backup.provider,
+                statusCode: status,
+                status: 'error',
+                latencyMs: Date.now() - startedAt,
+                promptTokens: 0,
+                completionTokens: 0,
+                costMicroUsd: 0,
+                originalCostMicroUsd: 0,
+                savedMicroUsd: 0,
+                costEstimated: false,
+                cacheHit: false,
+                downgraded,
+                failoverUsed: true,
+                streamed: true,
+                errorMessage: msg,
+                requestHash,
+                promptBody: serializedPrompt,
+                responseBody: null,
+              });
+              return c.json(
+                { error: { message: msg, type: 'upstream_error' } },
+                (status >= 400 && status < 600 ? status : 502) as 429 | 500 | 502 | 503,
+              );
+            }
+          } else {
+            const status = primaryErr instanceof ProviderHttpError ? primaryErr.status : 502;
+            const msg = primaryErr instanceof Error ? primaryErr.message : 'Upstream stream error';
+            telemetry.logRequest(db, {
+              orgId: org.id,
+              virtualKeyId: virtualKey.id,
+              customerId: customerId ?? null,
+              sessionId: sessionId ?? null,
+              routeKey: resolvedRoute.routeKey,
+              requestedModel: request.model,
+              actualModel,
+              provider: actualProvider,
+              statusCode: status,
+              status: 'error',
+              latencyMs: Date.now() - startedAt,
+              promptTokens: 0,
+              completionTokens: 0,
+              costMicroUsd: 0,
+              originalCostMicroUsd: 0,
+              savedMicroUsd: 0,
+              costEstimated: false,
+              cacheHit: false,
+              downgraded,
+              failoverUsed: false,
+              streamed: true,
+              errorMessage: msg,
+              requestHash,
+              promptBody: serializedPrompt,
+              responseBody: null,
+            });
+            return c.json(
+              { error: { message: msg, type: 'upstream_error' } },
+              (status >= 400 && status < 600 ? status : 502) as 429 | 500 | 502 | 503,
+            );
+          }
+        } else {
+          const status = primaryErr instanceof ProviderHttpError ? primaryErr.status : 500;
+          const msg = primaryErr instanceof Error ? primaryErr.message : 'Upstream stream error';
+          return c.json(
+            { error: { message: msg, type: 'upstream_error' } },
+            (status >= 400 && status < 600 ? status : 500) as 400 | 500 | 502,
+          );
+        }
+      }
+
+      // First chunk already received — commit to SSE response (NO failover allowed from here on)
+      const resHeaders: Record<string, string> = {
+        'x-gatesave-cache': 'MISS',
+        'x-gatesave-request-id': requestId,
+      };
+      if (downgraded) {
+        resHeaders['x-gatesave-downgraded'] = 'true';
+        resHeaders['x-gatesave-original-model'] = request.model;
+      }
+      if (failoverUsed) {
+        resHeaders['x-gatesave-failover'] = 'true';
+      }
+
+      const encoder = new TextEncoder();
+      const promptText = request.messages.map((m) => extractTextContent(m.content)).join('\n');
+
+      const bodyStream = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          let accumulatedText = '';
+          let reportedPromptTokens: number | null = null;
+          let reportedCompletionTokens: number | null = null;
+          let streamFailed = false;
+          let streamErrorMsg: string | null = null;
+
+          const processChunk = (chunk: OpenAiStreamChunk) => {
+            const deltaContent = chunk.choices[0]?.delta?.content;
+            if (typeof deltaContent === 'string') {
+              accumulatedText += deltaContent;
+            }
+            if (chunk.usage) {
+              reportedPromptTokens = chunk.usage.prompt_tokens;
+              reportedCompletionTokens = chunk.usage.completion_tokens;
+            }
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`));
+          };
+
+          try {
+            processChunk(streamResult.firstChunk);
+            for await (const chunk of streamResult.stream) {
+              processChunk(chunk);
+            }
+            controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+          } catch (midStreamErr) {
+            streamFailed = true;
+            streamErrorMsg =
+              midStreamErr instanceof Error
+                ? midStreamErr.message
+                : 'Upstream stream failed mid-response';
+            const errorEvent = {
+              error: {
+                message: streamErrorMsg,
+                type: 'upstream_stream_error',
+              },
+            };
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify(errorEvent)}\n\n`));
+            controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+          } finally {
+            controller.close();
+          }
+
+          const latencyMs = Date.now() - startedAt;
+          const costEstimated =
+            reportedPromptTokens === null || reportedCompletionTokens === null;
+          const promptTokens =
+            reportedPromptTokens ?? estimateTokensFromText(promptText);
+          const completionTokens =
+            reportedCompletionTokens ?? estimateTokensFromText(accumulatedText);
+
+          const costMicroUsd = calculateCostMicroUsd(finalModel, promptTokens, completionTokens);
+          const originalCostMicroUsd = calculateCostMicroUsd(
+            request.model,
+            promptTokens,
+            completionTokens,
+          );
+          const savedMicroUsd = Math.max(0, originalCostMicroUsd - costMicroUsd);
+
+          if (!streamFailed && cacheKey) {
+            const syntheticCached: OpenAiChatCompletionResponse = {
+              id: streamResult.firstChunk.id,
+              object: 'chat.completion',
+              created: streamResult.firstChunk.created,
+              model: finalModel,
+              choices: [
+                {
+                  index: 0,
+                  message: { role: 'assistant', content: accumulatedText },
+                  finish_reason: 'stop',
+                },
+              ],
+              usage: {
+                prompt_tokens: promptTokens,
+                completion_tokens: completionTokens,
+                total_tokens: promptTokens + completionTokens,
+              },
+            };
+            telemetry.track(cache.set(cacheKey, syntheticCached));
+          }
+
+          if (activeBudgetId) {
+            telemetry.track(recordCustomerSpend(db, activeBudgetId, costMicroUsd, downgraded));
+          }
+          if (sessionId) {
+            loopBreaker.recordSpend(org.id, sessionId, costMicroUsd);
+          }
+
+          const status: RequestStatus = streamFailed
+            ? 'error'
+            : downgraded
+              ? 'downgraded'
+              : failoverUsed
+                ? 'failover'
+                : 'ok';
+
+          telemetry.logRequest(db, {
+            orgId: org.id,
+            virtualKeyId: virtualKey.id,
+            customerId: customerId ?? null,
+            sessionId: sessionId ?? null,
+            routeKey: resolvedRoute.routeKey,
+            requestedModel: request.model,
+            actualModel: finalModel,
+            provider: finalProvider,
+            statusCode: streamFailed ? 502 : 200,
+            status,
+            latencyMs,
+            promptTokens,
+            completionTokens,
+            costMicroUsd,
+            originalCostMicroUsd,
+            savedMicroUsd,
+            costEstimated,
+            cacheHit: false,
+            downgraded,
+            failoverUsed,
+            streamed: true,
+            errorMessage: streamErrorMsg,
+            requestHash,
+            promptBody: serializedPrompt,
+            responseBody: storeBodies ? accumulatedText : null,
+          });
+        },
+      });
+
+      return new Response(bodyStream, {
+        status: 200,
+        headers: buildSseHeaders(resHeaders),
+      });
+    }
+
+    // 9b. Non-Streaming JSON Execution Path (with Failover)
+    let completion: OpenAiChatCompletionResponse;
+    let finalProvider = actualProvider;
+    let finalModel = actualModel;
+    let failoverUsed = false;
+
+    try {
+      completion = await adapters[actualProvider].complete({
+        request,
+        model: actualModel,
+        apiKey: primaryKeyResult.apiKey,
+        attemptIndex: 0,
+      });
+    } catch (primaryErr) {
+      if (isRetryableError(primaryErr)) {
+        const backup = await tryResolveFailover();
+        if (backup) {
+          try {
+            completion = await adapters[backup.provider].complete({
+              request,
+              model: backup.model,
+              apiKey: backup.apiKey,
+              attemptIndex: 1,
+            });
+            finalProvider = backup.provider;
+            finalModel = backup.model;
+            failoverUsed = true;
+          } catch (backupErr) {
+            const status = backupErr instanceof ProviderHttpError ? backupErr.status : 502;
+            const msg = backupErr instanceof Error ? backupErr.message : 'Failover upstream failed';
+            telemetry.logRequest(db, {
+              orgId: org.id,
+              virtualKeyId: virtualKey.id,
+              customerId: customerId ?? null,
+              sessionId: sessionId ?? null,
+              routeKey: resolvedRoute.routeKey,
+              requestedModel: request.model,
+              actualModel: backup.model,
+              provider: backup.provider,
+              statusCode: status,
+              status: 'error',
+              latencyMs: Date.now() - startedAt,
+              promptTokens: 0,
+              completionTokens: 0,
+              costMicroUsd: 0,
+              originalCostMicroUsd: 0,
+              savedMicroUsd: 0,
+              costEstimated: false,
+              cacheHit: false,
+              downgraded,
+              failoverUsed: true,
+              streamed: false,
+              errorMessage: msg,
+              requestHash,
+              promptBody: serializedPrompt,
+              responseBody: null,
+            });
+            return c.json(
+              { error: { message: msg, type: 'upstream_error' } },
+              (status >= 400 && status < 600 ? status : 502) as 429 | 500 | 502 | 503,
+            );
+          }
+        } else {
+          const status = primaryErr instanceof ProviderHttpError ? primaryErr.status : 502;
+          const msg = primaryErr instanceof Error ? primaryErr.message : 'Upstream error';
+          telemetry.logRequest(db, {
+            orgId: org.id,
+            virtualKeyId: virtualKey.id,
+            customerId: customerId ?? null,
+            sessionId: sessionId ?? null,
+            routeKey: resolvedRoute.routeKey,
+            requestedModel: request.model,
+            actualModel,
+            provider: actualProvider,
+            statusCode: status,
+            status: 'error',
+            latencyMs: Date.now() - startedAt,
+            promptTokens: 0,
+            completionTokens: 0,
+            costMicroUsd: 0,
+            originalCostMicroUsd: 0,
+            savedMicroUsd: 0,
+            costEstimated: false,
+            cacheHit: false,
+            downgraded,
+            failoverUsed: false,
+            streamed: false,
+            errorMessage: msg,
+            requestHash,
+            promptBody: serializedPrompt,
+            responseBody: null,
+          });
+          return c.json(
+            { error: { message: msg, type: 'upstream_error' } },
+            (status >= 400 && status < 600 ? status : 502) as 429 | 500 | 502 | 503,
+          );
+        }
+      } else {
+        const status = primaryErr instanceof ProviderHttpError ? primaryErr.status : 500;
+        const msg = primaryErr instanceof Error ? primaryErr.message : 'Upstream error';
+        return c.json(
+          { error: { message: msg, type: 'upstream_error' } },
+          (status >= 400 && status < 600 ? status : 500) as 400 | 500 | 502,
+        );
+      }
+    }
+
+    const latencyMs = Date.now() - startedAt;
+    const promptTokens = completion.usage?.prompt_tokens ?? 0;
+    const completionTokens = completion.usage?.completion_tokens ?? 0;
+    const costMicroUsd = calculateCostMicroUsd(finalModel, promptTokens, completionTokens);
+    const originalCostMicroUsd = calculateCostMicroUsd(
+      request.model,
+      promptTokens,
+      completionTokens,
     );
+    const savedMicroUsd = Math.max(0, originalCostMicroUsd - costMicroUsd);
+
+    if (cacheKey) {
+      telemetry.track(cache.set(cacheKey, completion));
+    }
+    if (activeBudgetId) {
+      telemetry.track(recordCustomerSpend(db, activeBudgetId, costMicroUsd, downgraded));
+    }
+    if (sessionId) {
+      loopBreaker.recordSpend(org.id, sessionId, costMicroUsd);
+    }
+
+    const status: RequestStatus = downgraded ? 'downgraded' : failoverUsed ? 'failover' : 'ok';
+
+    const requestLogId = telemetry.logRequest(db, {
+      orgId: org.id,
+      virtualKeyId: virtualKey.id,
+      customerId: customerId ?? null,
+      sessionId: sessionId ?? null,
+      routeKey: resolvedRoute.routeKey,
+      requestedModel: request.model,
+      actualModel: finalModel,
+      provider: finalProvider,
+      statusCode: 200,
+      status,
+      latencyMs,
+      promptTokens,
+      completionTokens,
+      costMicroUsd,
+      originalCostMicroUsd,
+      savedMicroUsd,
+      costEstimated: false,
+      cacheHit: false,
+      downgraded,
+      failoverUsed,
+      streamed: false,
+      errorMessage: null,
+      requestHash,
+      promptBody: serializedPrompt,
+      responseBody: storeBodies ? JSON.stringify(completion) : null,
+    });
+
+    if (deps.onCompleted) {
+      deps.onCompleted({
+        orgId: org.id,
+        requestLogId,
+        routeKey: resolvedRoute.routeKey,
+        requestedModel: request.model,
+        actualModel: finalModel,
+        provider: finalProvider,
+        request,
+        response: completion,
+        latencyMs,
+        costMicroUsd,
+        keyRing,
+      });
+    }
+
+    const resHeaders: Record<string, string> = {
+      'x-gatesave-cache': 'MISS',
+      'x-gatesave-request-id': requestId,
+    };
+    if (downgraded) {
+      resHeaders['x-gatesave-downgraded'] = 'true';
+      resHeaders['x-gatesave-original-model'] = request.model;
+    }
+    if (failoverUsed) {
+      resHeaders['x-gatesave-failover'] = 'true';
+    }
+
+    return c.json(completion, 200, resHeaders);
   });
 
   app.notFound((c) => {
@@ -70,5 +972,5 @@ export function createProxyApp(env: ProxyEnv): Hono {
     );
   });
 
-  return app;
+  return { app, telemetry, cache, loopBreaker, rateLimiter };
 }

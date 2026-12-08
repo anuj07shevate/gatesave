@@ -1,38 +1,46 @@
 # GateSave Progress
 
-## Phase 1: Foundation & Monorepo Scaffold — COMPLETE
+## Phase 2: Core Proxy, Adapters, Caching, Budgets & Loop Breaker — COMPLETE
 **Date:** 2026-12-08
 
 ### Done
-- Initialized npm workspaces monorepo (`apps/proxy`, `apps/web`, `packages/db`, `packages/shared`) with pinned dependency versions and Node `24.x` (`.nvmrc` + `engines`).
-- Defined the full 9-table Drizzle SQLite/Turso schema in `packages/db/src/schema.ts` (`organizations`, `users`, `virtual_keys`, `provider_keys`, `customer_budgets`, `routing_rules`, `request_logs`, `shadow_evals`, `loop_events`).
-- Built `@gatesave/db` using `@libsql/client` (`file:./dev.db` locally resolved to monorepo root, Turso URL + token in production), generated Drizzle migration `0000_numerous_deathstrike.sql`, and verified `npm run db:migrate`.
-- Built `@gatesave/shared` with:
-  - `pricing.ts`: single source of truth for OpenAI, Anthropic, Gemini, and Mock model names, per-1M-token integer micro-dollar pricing (`Last verified: 2026-12-08`), default downgrade/failover maps, token estimator (`~chars/4`), and `BigInt`-backed micro-dollar cost math and formatting (zero float money).
-  - `schemas.ts`: Zod v4 schemas for OpenAI-compatible chat completions, auth, virtual/provider keys, budgets, routing rules, and org settings.
-  - `env.ts`: Zod startup environment validation (`proxyEnvSchema`, `webEnvSchema`, `parseEnv`).
-- Scaffolded `apps/proxy` (Hono on Node `:4000`, serving `/health` with DB connectivity check and `/v1/*` stub) and `apps/web` (Next.js 16 App Router `:3000`, Tailwind v4, design tokens in `globals.css`, Inter + JetBrains Mono via `next/font`).
-- Added `.env.example`, `README.md` with ASCII architecture diagram, and Vitest unit tests (`packages/shared/src/__tests__/pricing.test.ts`).
-- Verified `npm run typecheck`, `npm run lint`, `npm test` (6/6), and `npm run build` all pass cleanly.
+- Added cryptographic utilities in `packages/db/src/crypto.ts`: AES-256-GCM provider key encryption/decryption with `keyVersion` rotation (`ENCRYPTION_PREVIOUS_KEYS`), SHA-256 virtual key hashing, and `node:crypto` scrypt password hashing/verification.
+- Built OpenAI-format provider adapters in `apps/proxy/src/adapters/`:
+  - `OpenAiAdapter` (`openai.ts`)
+  - `AnthropicAdapter` (`anthropic.ts`, translating system/messages/tool_use/tool_result & SSE events)
+  - `GeminiAdapter` (`gemini.ts`, translating systemInstruction/contents/functionDeclarations/usageMetadata & SSE)
+  - `MockAdapter` (`mock.ts`, deterministic zero-cost provider with configurable latency and injectable 429/500/503 & failover simulation)
+  - Shared SSE parser and `pullFirstChunk` helper (`sse.ts`).
+- Built proxy middleware and services in `apps/proxy/src/services/`:
+  - `auth.ts`: virtual key auth (`Authorization: Bearer gs_live_...`) and AES-256-GCM provider key lookup/decryption, enforcing demo org Mock-only isolation.
+  - `rateLimit.ts`: per-virtual-key fixed-window (60s) RPM limiter.
+  - `cache.ts`: exact caching (`temperature === 0` or `gatesave.cache === true`), Redis via `ioredis` when `REDIS_URL` is set, else `lru-cache`, returning cached hits in `<20ms` at `$0`.
+  - `budgets.ts`: UTC calendar-month per-customer budgets (`x-customer-id`, scoped to `orgId`), pre-flight estimate (input tokens + `max_tokens`), auto-downgrade with `x-gatesave-downgraded: true` & `x-gatesave-original-model`, and clean `402` JSON when hard cap is exceeded.
+  - `loopBreaker.ts`: agent loop circuit breaker (`x-session-id`), halting with `429` JSON when `> loopMaxRepeats` (default `5`) normalized requests occur in `loopWindowSeconds` (default `60s`) or session spend exceeds `loopSessionCapMicroUsd` (default `$0.25`), logging to `loop_events`.
+  - `routing.ts`: active routing rule lookup and failover target resolution.
+  - `telemetry.ts`: non-blocking async request/loop logging with `storeBodies: false` by default and `flush()` for tests.
+- Wired `POST /v1/chat/completions` in `apps/proxy/src/app.ts` with JSON and SSE streaming, failover-before-first-byte (and clean SSE error event without failover if mid-stream failure occurs after first byte), and stream usage fallback (`~chars/4` + `costEstimated = true`).
+- Added 8 comprehensive integration/unit tests in `apps/proxy/src/__tests__/proxy.test.ts` covering encryption/rotation, Mock JSON/SSE + zero body storage, exact cache hit/miss & tenant isolation, budget auto-downgrade & hard-cap `402`, loop detection (repeat & spend cap), failover-before-first-byte vs mid-stream error, Anthropic/Gemini adapter translation, and demo org non-mock rejection.
+- Verified `npm run typecheck`, `npm run lint`, `npm test` (14/14), and `npm run build` all pass cleanly.
 
 ### Key Decisions
-- **Integer micro-dollars with BigInt intermediate math**: All prices and costs are stored as integer micro-dollars (`1 USD = 1,000,000`) and computed via `BigInt` rounding in `calculateCostMicroUsd` to eliminate floating-point money drift.
-- **Monorepo-root relative DB URL resolution**: `packages/db/src/client.ts` resolves relative `file:./dev.db` against the monorepo root (located via workspace `package.json`) so `apps/proxy`, `apps/web`, and `packages/db` scripts always access the same local SQLite database regardless of workspace `cwd`.
-- **TypeScript 6.0 `types: ["node"]`**: TypeScript 6.0 requires explicit `"types": ["node"]` in Node package `tsconfig.json` files (`packages/db`, `apps/proxy`).
-- **Windows-compatible scripts**: Root `dev` uses `concurrently`; migrations and seeds run via `tsx` without POSIX-only shell syntax.
+- **First-chunk pre-pull for streaming failover**: `ProviderAdapter.stream()` awaits `pullFirstChunk` before returning `200 text/event-stream` headers to the client, guaranteeing failover only occurs before the first byte is committed; mid-stream errors after first byte emit a structured SSE `error` event + `[DONE]` without failing over.
+- **In-memory MVP state**: `LoopBreaker` and `InMemoryRateLimiter` hold per-process state (explicitly documented as single-instance MVP limitation).
 
 ### Known Issues / Deferred Scope
-- `apps/proxy` `/v1/chat/completions` currently returns `501` placeholder (implemented in Phase 2).
-- `packages/db/src/seed.ts` is a placeholder stub (7-day realistic demo seed implemented in Phase 5).
-- Next.js `eslint-config-next` was deferred from root `eslint.config.mjs` to Phase 4 when dashboard/React components are built, to keep ESLint flat config clean across Node and Next.js workspaces.
+- Shadow testing & LLM-as-judge eval worker (`onCompleted` hook already wired in `apps/proxy/src/app.ts`) will be implemented in Phase 3.
+- Dashboard UI, auth session cookies, and Playground forwarder will be implemented in Phase 4.
 
 ### Next Steps
-- **Phase 2**: Implement core proxy in `apps/proxy`:
-  - Virtual key auth (SHA-256) & per-key RPM rate limiting
-  - AES-256-GCM provider key decryption (with rotation support)
-  - Provider adapters (OpenAI, Anthropic, Gemini, Mock) with JSON & SSE streaming + lightweight token fallback
-  - Exact cache (Redis when `REDIS_URL` is set, else in-memory LRU)
-  - Failover before first byte on `429`/`500`/`503`/timeout
-  - Per-customer UTC monthly budget pre-flight estimate + auto-downgrade (`x-gatesave-downgraded`, `x-gatesave-original-model`) + hard cap `402`/`429`
-  - Agent loop circuit breaker (`x-session-id`, repeat hash >5 in 60s or session spend cap, logging to `loop_events`)
-  - Unit tests for budget downgrade, loop detection, failover-before-first-byte, micro-dollar cost calculation, and cache hit/miss.
+- **Phase 3**: Implement shadow testing and eval worker:
+  - Bounded-concurrency replay queue (`SHADOW_CONCURRENCY`) firing after live response is sent
+  - Per-route sampling % (`shadowSampleRatePct`, default 10%)
+  - LLM-as-judge parity scoring (0–100) with fixed rubric ensuring `judgeModel !== candidateModel`
+  - Projected monthly savings calculation from real traffic volume + `>= 30` sample threshold + confidence calculation
+  - Unit/integration tests using Mock Provider.
+
+---
+
+## Phase 1: Foundation & Monorepo Scaffold — COMPLETE
+**Date:** 2026-12-08
+- Completed monorepo setup, 9-table Drizzle schema, `@gatesave/shared` pricing & Zod schemas, `@gatesave/db` migrations, and `apps/proxy` + `apps/web` skeletons.

@@ -3,7 +3,7 @@ import { getProxyEnv } from './env.js';
 import { createProxyApp } from './app.js';
 
 const env = getProxyEnv();
-const app = createProxyApp(env);
+const { app } = createProxyApp(env);
 
 serve(
   {
