@@ -237,7 +237,7 @@ export default function SavingsPage() {
                   </div>
 
                   <div className="flex flex-wrap items-baseline gap-4">
-                    <span className="font-mono text-3xl font-semibold tracking-tight text-accent tabular-nums">
+                    <span className="font-mono text-3xl font-semibold tracking-tight text-accent-text tabular-nums">
                       {formatMicroUsd(rec.projectedMonthlySavingsMicroUsd)}/mo saved
                     </span>
                     <span className="text-xs text-text-muted">
@@ -261,7 +261,7 @@ export default function SavingsPage() {
                     </span>
                     <span>
                       Confidence:{' '}
-                      <strong className="font-mono text-accent tabular-nums">
+                      <strong className="font-mono text-accent-text tabular-nums">
                         {rec.confidencePct}%
                       </strong>
                     </span>
@@ -356,14 +356,14 @@ export default function SavingsPage() {
           </CardHeader>
 
           {isDemo ? (
-            <p className="rounded-lg border border-warn/30 bg-warn/10 p-3 text-xs text-warn">
+            <p className="rounded-lg border border-warn/30 bg-warn/10 p-3 text-xs text-warn-text">
               Creating new routing rules is disabled in Demo Mode. Sign up for a workspace to
               configure custom shadow rules.
             </p>
           ) : (
             <form onSubmit={handleCreateRule} className="space-y-3">
               {ruleSuccess && (
-                <div className="rounded-lg border border-accent/40 bg-accent/10 p-3 text-xs text-accent">
+                <div className="rounded-lg border border-accent/40 bg-accent/10 p-3 text-xs text-accent-text">
                   {ruleSuccess}
                 </div>
               )}

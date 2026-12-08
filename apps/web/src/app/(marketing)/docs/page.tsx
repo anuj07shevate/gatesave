@@ -106,7 +106,7 @@ print(resp.choices[0].message.content)`;
           <h2 className="text-base font-semibold text-text-primary">Gateway Headers Reference</h2>
           <div className="mt-4 space-y-3 text-xs">
             <div className="grid gap-2 border-b border-border-subtle pb-2.5 sm:grid-cols-3">
-              <span className="font-mono text-accent">x-customer-id</span>
+              <span className="font-mono text-accent-text">x-customer-id</span>
               <span className="sm:col-span-2 text-text-muted">
                 Enforces UTC monthly soft/hard budgets scoped to your organization. Returns{' '}
                 <code className="font-mono text-text-primary">x-gatesave-downgraded: true</code>{' '}
@@ -114,14 +114,14 @@ print(resp.choices[0].message.content)`;
               </span>
             </div>
             <div className="grid gap-2 border-b border-border-subtle pb-2.5 sm:grid-cols-3">
-              <span className="font-mono text-accent">x-session-id</span>
+              <span className="font-mono text-accent-text">x-session-id</span>
               <span className="sm:col-span-2 text-text-muted">
                 Activates the loop circuit breaker (halts at HTTP 429 after &gt;5 identical tool/message
                 calls in 60s or when session spend exceeds cap).
               </span>
             </div>
             <div className="grid gap-2 sm:grid-cols-3">
-              <span className="font-mono text-accent">x-gatesave-route</span>
+              <span className="font-mono text-accent-text">x-gatesave-route</span>
               <span className="sm:col-span-2 text-text-muted">
                 Matches active routing rules and shadow testing policies (e.g.{' '}
                 <code className="font-mono text-text-primary">support-triage</code>).

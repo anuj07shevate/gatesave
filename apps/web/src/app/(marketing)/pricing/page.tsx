@@ -130,7 +130,7 @@ export default function PricingPage() {
                 <tr>
                   <th className="px-4 py-3 font-semibold">Capability</th>
                   <th className="px-4 py-3 font-semibold">Free</th>
-                  <th className="px-4 py-3 font-semibold text-accent">Pro</th>
+                  <th className="px-4 py-3 font-semibold text-accent-text">Pro</th>
                   <th className="px-4 py-3 font-semibold">Team</th>
                 </tr>
               </thead>

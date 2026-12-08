@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { Check, Copy, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { ThemeToggle } from '@/components/ui/ThemeToggle';
 
 export default function SignupPage() {
   const router = useRouter();
@@ -48,11 +49,14 @@ export default function SignupPage() {
 
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6 py-12">
-      <div className="group mb-6 flex items-center justify-center gap-2.5">
-        <span className="icon-pop-glow flex h-9 w-9 items-center justify-center bg-bg-surface text-accent">
-          <ShieldCheck className="h-5 w-5" strokeWidth={1.6} aria-hidden="true" />
-        </span>
-        <span className="text-lg font-semibold tracking-tight text-text-primary">GateSave</span>
+      <div className="mb-6 flex items-center justify-between gap-2">
+        <Link href="/" className="group flex items-center gap-2.5">
+          <span className="icon-pop-glow flex h-9 w-9 items-center justify-center bg-bg-surface text-accent-text">
+            <ShieldCheck className="h-5 w-5" strokeWidth={1.6} aria-hidden="true" />
+          </span>
+          <span className="text-lg font-semibold tracking-tight text-text-primary">GateSave</span>
+        </Link>
+        <ThemeToggle />
       </div>
 
       {initialKey ? (
@@ -78,7 +82,7 @@ export default function SignupPage() {
               }}
             >
               {copied ? (
-                <Check className="h-4 w-4 text-accent" strokeWidth={1.75} />
+                <Check className="h-4 w-4 text-accent-text" strokeWidth={1.75} />
               ) : (
                 <Copy className="h-4 w-4" strokeWidth={1.5} />
               )}
@@ -187,7 +191,7 @@ export default function SignupPage() {
 
           <p className="mt-5 text-center text-xs text-text-muted">
             Already have an account?{' '}
-            <Link href="/login" className="text-accent hover:underline">
+            <Link href="/login" className="text-accent-text hover:underline">
               Sign in
             </Link>
           </p>

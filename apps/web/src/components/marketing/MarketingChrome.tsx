@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Menu, ShieldCheck, Sparkles, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { ThemeToggle } from '@/components/ui/ThemeToggle';
 
 export function DemoLoginButton({
   label = 'Try Live Demo',
@@ -59,13 +60,13 @@ export function MarketingNav() {
           href="/"
           className="group flex items-center gap-2 font-semibold tracking-tight text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-lg px-1"
         >
-          <span className="icon-pop-glow flex h-8 w-8 items-center justify-center bg-bg-surface text-accent">
+          <span className="icon-pop-glow flex h-8 w-8 items-center justify-center bg-bg-surface text-accent-text">
             <ShieldCheck className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
           </span>
           <span className="text-base">GateSave</span>
         </Link>
 
-        <nav className="hidden items-center gap-6 md:flex" aria-label="Primary navigation">
+        <nav className="hidden items-center gap-5 md:flex" aria-label="Primary navigation">
           <Link
             href="/docs"
             className="text-sm text-text-muted transition-colors hover:text-text-primary"
@@ -84,22 +85,26 @@ export function MarketingNav() {
           >
             Login
           </Link>
+          <ThemeToggle />
           <DemoLoginButton size="sm" />
         </nav>
 
-        <button
-          type="button"
-          onClick={() => setMobileOpen((v) => !v)}
-          aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
-          aria-expanded={mobileOpen}
-          className="icon-pop-glow p-2 text-text-muted hover:bg-bg-raised hover:text-text-primary md:hidden"
-        >
+        <div className="flex items-center gap-2 md:hidden">
+          <ThemeToggle />
+          <button
+            type="button"
+            onClick={() => setMobileOpen((v) => !v)}
+            aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            aria-expanded={mobileOpen}
+            className="icon-pop-glow p-2 text-text-muted hover:bg-bg-raised hover:text-text-primary"
+          >
           {mobileOpen ? (
             <X className="h-5 w-5" strokeWidth={1.5} />
           ) : (
             <Menu className="h-5 w-5" strokeWidth={1.5} />
           )}
-        </button>
+          </button>
+        </div>
       </div>
 
       {mobileOpen && (

@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { cn } from '@/lib/cn';
 
 interface NavItem {
@@ -94,8 +95,8 @@ export function DashboardShell({
               className={cn(
                 'icon-pop-glow flex h-7 w-7 shrink-0 items-center justify-center',
                 active
-                  ? 'border-accent/45 bg-accent/15 text-accent'
-                  : 'bg-bg-base/50 text-text-muted group-hover:text-accent',
+                  ? 'border-accent/45 bg-accent/15 text-accent-text'
+                  : 'bg-bg-base/50 text-text-muted group-hover:text-accent-text',
               )}
               aria-hidden="true"
             >
@@ -125,7 +126,7 @@ export function DashboardShell({
               collapsed && 'mx-auto',
             )}
           >
-            <span className="icon-pop-glow flex h-7 w-7 shrink-0 items-center justify-center bg-bg-raised/70 text-accent">
+            <span className="icon-pop-glow flex h-7 w-7 shrink-0 items-center justify-center bg-bg-raised/70 text-accent-text">
               <ShieldCheck className="h-4 w-4" strokeWidth={1.75} />
             </span>
             {!collapsed && <span className="text-sm">GateSave</span>}
@@ -169,7 +170,7 @@ export function DashboardShell({
           <aside className="flex h-full w-64 flex-col border-r border-border-subtle bg-bg-surface">
             <div className="flex h-14 items-center justify-between border-b border-border-subtle px-4">
               <span className="flex items-center gap-2 text-sm font-semibold">
-                <ShieldCheck className="h-5 w-5 text-accent" strokeWidth={1.5} />
+                <ShieldCheck className="h-5 w-5 text-accent-text" strokeWidth={1.5} />
                 GateSave
               </span>
               <button
@@ -210,10 +211,11 @@ export function DashboardShell({
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
             <span className="hidden font-mono text-xs text-text-muted lg:inline">
               {userEmail}
             </span>
+            <ThemeToggle />
             <Button
               variant="ghost"
               size="sm"

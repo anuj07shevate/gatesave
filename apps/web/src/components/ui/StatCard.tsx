@@ -17,10 +17,10 @@ export interface StatCardProps {
 }
 
 const DELTA_COLOR: Record<NonNullable<StatCardProps['deltaTone']>, string> = {
-  success: 'text-accent-soft bg-accent/12 border-accent/35',
-  warn: 'text-warn bg-warn/12 border-warn/35',
+  success: 'text-accent-text bg-accent/15 border-accent/40',
+  warn: 'text-warn-text bg-warn/15 border-warn/45',
   danger: 'text-danger-text bg-danger/15 border-danger/35',
-  info: 'text-info bg-info/15 border-info/35',
+  info: 'text-info-text bg-info/15 border-info/40',
   neutral: 'text-text-muted bg-bg-raised border-border-subtle',
 };
 
@@ -49,7 +49,7 @@ export function StatCard({
           <div
             className={cn(
               'icon-pop-glow flex h-7 w-7 shrink-0 items-center justify-center bg-bg-raised/70',
-              iconTone === 'steel' ? 'text-info' : 'text-accent',
+              iconTone === 'steel' ? 'text-info-text' : 'text-accent-text',
             )}
             aria-hidden="true"
           >

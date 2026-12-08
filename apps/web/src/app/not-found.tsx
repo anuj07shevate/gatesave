@@ -9,7 +9,7 @@ export default function NotFoundPage() {
       <MarketingNav />
       <main className="mx-auto flex flex-1 max-w-xl flex-col justify-center px-6 py-16">
         <Card className="p-8 text-center">
-          <p className="font-mono text-xs uppercase tracking-wider text-accent">404</p>
+          <p className="font-mono text-xs uppercase tracking-wider text-accent-text">404</p>
           <h1 className="mt-2 text-2xl font-semibold tracking-tight text-text-primary">
             Route not found
           </h1>

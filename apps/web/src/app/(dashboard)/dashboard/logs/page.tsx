@@ -182,7 +182,7 @@ export default function RequestLogsPage() {
                 <div className="font-mono text-xs">
                   <span>{r.actualModel}</span>
                   {r.actualModel !== r.requestedModel && (
-                    <span className="ml-1.5 text-[11px] text-warn">
+                    <span className="ml-1.5 text-[11px] text-warn-text">
                       (from {r.requestedModel})
                     </span>
                   )}
@@ -221,7 +221,7 @@ export default function RequestLogsPage() {
               header: 'Saved',
               align: 'right',
               render: (r) => (
-                <span className="font-mono text-xs text-accent tabular-nums">
+                <span className="font-mono text-xs text-accent-text tabular-nums">
                   {r.savedMicroUsd > 0 ? formatMicroUsd(r.savedMicroUsd, 4) : '—'}
                 </span>
               ),
@@ -265,7 +265,7 @@ export default function RequestLogsPage() {
                 <div className="text-[11px] text-text-muted">Cost / Saved</div>
                 <div className="mt-0.5 text-text-primary tabular-nums">
                   {formatMicroUsd(selected.costMicroUsd, 4)} /{' '}
-                  <span className="text-accent">{formatMicroUsd(selected.savedMicroUsd, 4)}</span>
+                  <span className="text-accent-text">{formatMicroUsd(selected.savedMicroUsd, 4)}</span>
                 </div>
               </div>
             </div>

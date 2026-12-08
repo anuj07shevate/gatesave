@@ -41,7 +41,7 @@ export function CopyCodeBlock({
         <div className="flex min-w-0 items-center gap-2">
           <span className="truncate font-mono text-xs font-medium text-text-primary">{title}</span>
           {badge && (
-            <span className="shrink-0 whitespace-nowrap rounded-full border border-accent/35 bg-accent/12 px-2 py-0.5 font-mono text-[10px] font-medium text-accent-soft">
+            <span className="shrink-0 whitespace-nowrap rounded-full border border-accent/35 bg-accent/12 px-2 py-0.5 font-mono text-[10px] font-medium text-accent-text">
               {badge}
             </span>
           )}
@@ -59,7 +59,7 @@ export function CopyCodeBlock({
           className="icon-pop-glow h-7 shrink-0 px-2.5 text-[11px]"
         >
           {copied ? (
-            <Check className="h-3.5 w-3.5 text-accent" strokeWidth={1.75} />
+            <Check className="h-3.5 w-3.5 text-accent-text" strokeWidth={1.75} />
           ) : (
             <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
           )}

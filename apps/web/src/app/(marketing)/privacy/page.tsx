@@ -16,7 +16,7 @@ export default function PrivacyPage() {
       <main className="mx-auto max-w-3xl space-y-6 px-4 py-14 sm:px-6">
         <div
           role="note"
-          className="rounded-xl border border-warn/40 bg-warn/10 px-4 py-3 text-xs font-medium text-warn"
+          className="rounded-xl border border-warn/40 bg-warn/10 px-4 py-3 text-xs font-medium text-warn-text"
         >
           Draft - not legal advice - pending legal review
         </div>
@@ -108,7 +108,7 @@ export default function PrivacyPage() {
             <p>
               Organization owners and administrators can permanently delete their entire
               organization and all associated keys, budgets, logs, and user records at any time from{' '}
-              <Link href="/dashboard/keys" className="text-accent hover:underline">
+              <Link href="/dashboard/keys" className="text-accent-text hover:underline">
                 Keys &amp; Settings
               </Link>
               . You may also request access, correction, or deletion by emailing{' '}

@@ -315,7 +315,7 @@ export default function KeysAndBudgetsPage() {
         {proxyBaseUrl && (
           <div className="flex items-center gap-2 rounded-lg border border-border-subtle bg-bg-surface px-3 py-1.5">
             <span className="text-[11px] text-text-muted">Proxy URL:</span>
-            <code className="font-mono text-xs text-accent">{proxyBaseUrl}</code>
+            <code className="font-mono text-xs text-accent-text">{proxyBaseUrl}</code>
             <Button
               type="button"
               variant="ghost"
@@ -334,7 +334,7 @@ export default function KeysAndBudgetsPage() {
       </div>
 
       {isDemo && (
-        <div className="rounded-xl border border-warn/30 bg-warn/10 px-4 py-3 text-xs text-warn">
+        <div className="rounded-xl border border-warn/30 bg-warn/10 px-4 py-3 text-xs text-warn-text">
           Demo Mode is active: key creation, BYOK provider credentials, budget edits, privacy
           toggles, and organization deletion are read-only so shared demo traffic stays consistent.
         </div>
@@ -367,7 +367,7 @@ export default function KeysAndBudgetsPage() {
             {createdRawKey && (
               <div className="mb-4 flex flex-col justify-between gap-3 rounded-lg border border-accent/40 bg-accent/10 p-3 sm:flex-row sm:items-center">
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold text-accent">
+                  <p className="text-xs font-semibold text-accent-text">
                     Copy your new virtual key now — it will not be shown again:
                   </p>
                   <p className="mt-1 truncate font-mono text-xs text-text-primary">
@@ -385,7 +385,7 @@ export default function KeysAndBudgetsPage() {
                   }}
                 >
                   {copiedKey ? (
-                    <Check className="h-3.5 w-3.5 text-accent" strokeWidth={1.75} />
+                    <Check className="h-3.5 w-3.5 text-accent-text" strokeWidth={1.75} />
                   ) : (
                     <Copy className="h-3.5 w-3.5" strokeWidth={1.5} />
                   )}
@@ -592,7 +592,7 @@ export default function KeysAndBudgetsPage() {
                     header: 'Soft Cap',
                     align: 'right',
                     render: (b) => (
-                      <span className="font-mono text-xs text-warn tabular-nums">
+                      <span className="font-mono text-xs text-warn-text tabular-nums">
                         {formatMicroUsd(b.monthlyLimitMicroUsd)}
                       </span>
                     ),
@@ -652,7 +652,7 @@ export default function KeysAndBudgetsPage() {
               </CardHeader>
 
               {isDemo ? (
-                <div className="rounded-lg border border-warn/30 bg-warn/10 p-3 text-xs text-warn">
+                <div className="rounded-lg border border-warn/30 bg-warn/10 p-3 text-xs text-warn-text">
                   Demo organization uses the built-in zero-cost Mock Provider only. External
                   provider keys are disabled in demo mode.
                 </div>

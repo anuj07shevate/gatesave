@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { ShieldCheck, Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { ThemeToggle } from '@/components/ui/ThemeToggle';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -54,11 +55,14 @@ export default function LoginPage() {
 
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-6 py-12">
-      <div className="group mb-6 flex items-center justify-center gap-2.5">
-        <span className="icon-pop-glow flex h-9 w-9 items-center justify-center bg-bg-surface text-accent">
-          <ShieldCheck className="h-5 w-5" strokeWidth={1.6} aria-hidden="true" />
-        </span>
-        <span className="text-lg font-semibold tracking-tight text-text-primary">GateSave</span>
+      <div className="mb-6 flex items-center justify-between gap-2">
+        <Link href="/" className="group flex items-center gap-2.5">
+          <span className="icon-pop-glow flex h-9 w-9 items-center justify-center bg-bg-surface text-accent-text">
+            <ShieldCheck className="h-5 w-5" strokeWidth={1.6} aria-hidden="true" />
+          </span>
+          <span className="text-lg font-semibold tracking-tight text-text-primary">GateSave</span>
+        </Link>
+        <ThemeToggle />
       </div>
 
       <Card className="p-6">
@@ -137,7 +141,7 @@ export default function LoginPage() {
 
         <p className="mt-5 text-center text-xs text-text-muted">
           New organization?{' '}
-          <Link href="/signup" className="text-accent hover:underline">
+          <Link href="/signup" className="text-accent-text hover:underline">
             Create an account
           </Link>
         </p>

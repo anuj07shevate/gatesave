@@ -198,7 +198,7 @@ export default async function LandingPage({
           <div className="mx-auto grid max-w-6xl grid-cols-2 gap-6 px-4 sm:grid-cols-4 sm:px-6">
             <div>
               <div className="text-xs text-text-muted">7-Day Demo Saved</div>
-              <div className="mt-1 font-mono text-2xl font-semibold text-accent tabular-nums">
+              <div className="mt-1 font-mono text-2xl font-semibold text-accent-text tabular-nums">
                 {formatMicroUsd(preview.savedTotalMicroUsd)}
               </div>
             </div>
@@ -258,7 +258,7 @@ export default async function LandingPage({
                 <Card key={feat.title} className={`group flex flex-col gap-3 ${spanClass}`}>
                   <div
                     className={`icon-pop-glow flex h-9 w-9 items-center justify-center bg-bg-raised ${
-                      isSteel ? 'text-info' : 'text-accent'
+                      isSteel ? 'text-info-text' : 'text-accent-text'
                     }`}
                   >
                     <Icon className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
@@ -295,7 +295,7 @@ export default async function LandingPage({
               },
             ].map((item) => (
               <Card key={item.step}>
-                <span className="font-mono text-xs font-semibold text-accent">{item.step}</span>
+                <span className="font-mono text-xs font-semibold text-accent-text">{item.step}</span>
                 <h3 className="mt-2 text-base font-semibold text-text-primary">{item.title}</h3>
                 <p className="mt-2 text-sm text-text-muted">{item.body}</p>
               </Card>
@@ -315,7 +315,7 @@ export default async function LandingPage({
                 services.
               </p>
             </div>
-            <Link href="/pricing" className="text-xs font-medium text-accent hover:underline">
+            <Link href="/pricing" className="text-xs font-medium text-accent-text hover:underline">
               Compare full plan matrix -&gt;
             </Link>
           </div>

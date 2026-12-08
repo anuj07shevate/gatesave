@@ -224,7 +224,7 @@ export default function DashboardOverviewPage() {
                   header: 'Saved',
                   align: 'right',
                   render: (row) => (
-                    <span className="font-mono text-accent tabular-nums">
+                    <span className="font-mono text-accent-text tabular-nums">
                       {formatMicroUsd(row.savedMicroUsd, 4)}
                     </span>
                   ),
