@@ -229,7 +229,19 @@ export class GeminiAdapter implements ProviderAdapter {
         const candidate = data.candidates?.[0];
         const parts = candidate?.content?.parts ?? [];
         const text = parts.map((p) => p.text ?? '').join('');
-        const finishReason = mapGeminiFinishReason(candidate?.finishReason);
+        const toolCalls = parts
+          .filter((p) => Boolean(p.functionCall))
+          .map((p, idx) => ({
+            index: idx,
+            id: `call_${crypto.randomUUID().slice(0, 8)}`,
+            type: 'function' as const,
+            function: {
+              name: p.functionCall!.name,
+              arguments: JSON.stringify(p.functionCall!.args ?? {}),
+            },
+          }));
+        const finishReason =
+          toolCalls.length > 0 ? 'tool_calls' : mapGeminiFinishReason(candidate?.finishReason);
         const usageMeta = data.usageMetadata;
 
         if (!emittedRole) {
@@ -242,7 +254,11 @@ export class GeminiAdapter implements ProviderAdapter {
             choices: [
               {
                 index: 0,
-                delta: { role: 'assistant', ...(text ? { content: text } : {}) },
+                delta: {
+                  role: 'assistant',
+                  ...(text ? { content: text } : {}),
+                  ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
+                },
                 finish_reason: finishReason,
               },
             ],
@@ -267,7 +283,10 @@ export class GeminiAdapter implements ProviderAdapter {
           choices: [
             {
               index: 0,
-              delta: text ? { content: text } : {},
+              delta: {
+                ...(text ? { content: text } : {}),
+                ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
+              },
               finish_reason: finishReason,
             },
           ],

@@ -1,11 +1,16 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Eye, Sparkles } from 'lucide-react';
-import { formatMicroUsd, type SavingsRecommendation } from '@gatesave/shared';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { CheckCircle2, Eye, Plus, RotateCcw, Sparkles } from 'lucide-react';
+import {
+  formatMicroUsd,
+  inferProviderFromModel,
+  MODEL_PRICING,
+  type SavingsRecommendation,
+} from '@gatesave/shared';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
-import { Card } from '@/components/ui/Card';
+import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Drawer } from '@/components/ui/Drawer';
 import { EmptyState, ErrorState, SkeletonBlock } from '@/components/ui/States';
 
@@ -40,25 +45,42 @@ interface SavingsPayload {
 
 export default function SavingsPage() {
   const [data, setData] = useState<SavingsPayload | null>(null);
+  const [isDemo, setIsDemo] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [applyingKey, setApplyingKey] = useState<string | null>(null);
-  const [applyError, setApplyError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [selectedPair, setSelectedPair] = useState<{
     key: string;
     rec: SavingsRecommendation;
   } | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  // Create shadow rule form (for non-demo orgs)
+  const [ruleName, setRuleName] = useState('');
+  const [ruleRouteKey, setRuleRouteKey] = useState('support-triage');
+  const [sourceModel, setSourceModel] = useState('gpt-4o');
+  const [candidateModel, setCandidateModel] = useState('gpt-4o-mini');
+  const [samplePct, setSamplePct] = useState('10');
+  const [creatingRule, setCreatingRule] = useState(false);
+  const [ruleSuccess, setRuleSuccess] = useState<string | null>(null);
+
+  const load = useCallback(async (background = false) => {
+    if (!background) setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/dashboard/savings', { cache: 'no-store' });
-      if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(body.error ?? `HTTP ${res.status}`);
+      const [savRes, meRes] = await Promise.all([
+        fetch('/api/dashboard/savings', { cache: 'no-store' }),
+        fetch('/api/auth/me', { cache: 'no-store' }),
+      ]);
+      if (!savRes.ok) {
+        const body = (await savRes.json().catch(() => ({}))) as { error?: string };
+        throw new Error(body.error ?? `HTTP ${savRes.status}`);
       }
-      setData((await res.json()) as SavingsPayload);
+      setData((await savRes.json()) as SavingsPayload);
+      if (meRes.ok) {
+        const me = (await meRes.json()) as { org?: { isDemo?: boolean } };
+        setIsDemo(Boolean(me.org?.isDemo));
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load savings recommendations');
     } finally {
@@ -67,17 +89,17 @@ export default function SavingsPage() {
   }, []);
 
   useEffect(() => {
-    void load();
+    void load(false);
   }, [load]);
 
   async function handleApply(rec: SavingsRecommendation) {
     const key = `${rec.routeKey}::${rec.primaryModel}::${rec.candidateModel}`;
     setApplyingKey(key);
-    setApplyError(null);
+    setActionError(null);
     try {
       const res = await fetch('/api/dashboard/savings/apply', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', 'x-gatesave-csrf': '1' },
         body: JSON.stringify({
           routeKey: rec.routeKey,
           primaryModel: rec.primaryModel,
@@ -88,11 +110,72 @@ export default function SavingsPage() {
         const body = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(body.error ?? `HTTP ${res.status}`);
       }
-      await load();
+      await load(true);
     } catch (err) {
-      setApplyError(err instanceof Error ? err.message : 'Failed to apply route switch');
+      setActionError(err instanceof Error ? err.message : 'Failed to apply route switch');
     } finally {
       setApplyingKey(null);
+    }
+  }
+
+  async function handleRevert(rec: SavingsRecommendation) {
+    const key = `${rec.routeKey}::${rec.primaryModel}::${rec.candidateModel}`;
+    setApplyingKey(key);
+    setActionError(null);
+    try {
+      const res = await fetch('/api/dashboard/savings/revert', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-gatesave-csrf': '1' },
+        body: JSON.stringify({
+          routeKey: rec.routeKey,
+          primaryModel: rec.primaryModel,
+        }),
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(body.error ?? `HTTP ${res.status}`);
+      }
+      await load(true);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to revert route switch');
+    } finally {
+      setApplyingKey(null);
+    }
+  }
+
+  async function handleCreateRule(e: FormEvent) {
+    e.preventDefault();
+    if (!ruleName.trim() || isDemo) return;
+    setCreatingRule(true);
+    setActionError(null);
+    setRuleSuccess(null);
+    try {
+      const res = await fetch('/api/dashboard/routing', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-gatesave-csrf': '1' },
+        body: JSON.stringify({
+          name: ruleName.trim(),
+          routeKey: ruleRouteKey.trim() || 'default',
+          sourceModel,
+          targetProvider: inferProviderFromModel(sourceModel),
+          targetModel: sourceModel,
+          shadowEnabled: true,
+          shadowSampleRatePct: Number.parseInt(samplePct, 10) || 10,
+          shadowCandidateProvider: inferProviderFromModel(candidateModel),
+          shadowCandidateModel: candidateModel,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
+      setRuleName('');
+      setRuleSuccess(
+        `Shadow sampling enabled on route "${ruleRouteKey.trim() || 'default'}". Send 30+ requests with x-gatesave-route to generate a recommendation.`,
+      );
+      await load(true);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to create shadow rule');
+    } finally {
+      setCreatingRule(false);
     }
   }
 
@@ -110,7 +193,7 @@ export default function SavingsPage() {
         </p>
       </div>
 
-      {applyError && <ErrorState title="Route switch failed" message={applyError} />}
+      {actionError && <ErrorState title="Action failed" message={actionError} />}
 
       {loading && (
         <div className="space-y-4">
@@ -119,12 +202,12 @@ export default function SavingsPage() {
         </div>
       )}
 
-      {!loading && error && <ErrorState message={error} onRetry={load} />}
+      {!loading && error && <ErrorState message={error} onRetry={() => void load(false)} />}
 
       {!loading && !error && data && data.recommendations.length === 0 && (
         <EmptyState
           title="No ready 1-Click Savings recommendations yet"
-          description="Enable shadow sampling on a routing rule. Once a route accumulates at least 30 judge-scored shadow evaluations, verified switch recommendations appear here."
+          description="Create a shadow sampling rule below and send requests with x-gatesave-route. Once a route accumulates 30+ judge-scored evaluations, verified switch recommendations appear here."
         />
       )}
 
@@ -134,7 +217,11 @@ export default function SavingsPage() {
             const pairKey = `${rec.routeKey}::${rec.primaryModel}::${rec.candidateModel}`;
             const isApplying = applyingKey === pairKey;
             return (
-              <Card key={pairKey} hero className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+              <Card
+                key={pairKey}
+                hero
+                className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between"
+              >
                 <div className="space-y-2.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge tone="info">route: {rec.routeKey}</Badge>
@@ -196,16 +283,27 @@ export default function SavingsPage() {
                     <Eye className="h-4 w-4" strokeWidth={1.5} />
                     View evidence
                   </Button>
-                  <Button
-                    variant={rec.alreadyApplied ? 'secondary' : 'primary'}
-                    size="md"
-                    disabled={rec.alreadyApplied}
-                    loading={isApplying}
-                    onClick={() => void handleApply(rec)}
-                  >
-                    <Sparkles className="h-4 w-4" strokeWidth={1.5} />
-                    {rec.alreadyApplied ? 'Route Applied' : 'Apply route switch'}
-                  </Button>
+                  {rec.alreadyApplied ? (
+                    <Button
+                      variant="secondary"
+                      size="md"
+                      loading={isApplying}
+                      onClick={() => void handleRevert(rec)}
+                    >
+                      <RotateCcw className="h-4 w-4" strokeWidth={1.5} />
+                      Revert route
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="primary"
+                      size="md"
+                      loading={isApplying}
+                      onClick={() => void handleApply(rec)}
+                    >
+                      <Sparkles className="h-4 w-4" strokeWidth={1.5} />
+                      Apply route switch
+                    </Button>
+                  )}
                 </div>
               </Card>
             );
@@ -244,13 +342,111 @@ export default function SavingsPage() {
         </div>
       )}
 
+      {/* Shadow Sampling Rule Builder */}
+      {!loading && !error && (
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>Configure Shadow Sampling Rule</CardTitle>
+              <CardDescription>
+                Sample live traffic on a route key and replay asynchronously against a cheaper
+                candidate model.
+              </CardDescription>
+            </div>
+          </CardHeader>
+
+          {isDemo ? (
+            <p className="rounded-lg border border-warn/30 bg-warn/10 p-3 text-xs text-warn">
+              Creating new routing rules is disabled in Demo Mode. Sign up for a workspace to
+              configure custom shadow rules.
+            </p>
+          ) : (
+            <form onSubmit={handleCreateRule} className="space-y-3">
+              {ruleSuccess && (
+                <div className="rounded-lg border border-accent/40 bg-accent/10 p-3 text-xs text-accent">
+                  {ruleSuccess}
+                </div>
+              )}
+              <div className="grid gap-3 sm:grid-cols-5">
+                <div>
+                  <label className="mb-1 block text-[11px] text-text-muted">Rule Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={ruleName}
+                    onChange={(e) => setRuleName(e.target.value)}
+                    placeholder="Support Triage"
+                    className="h-9 w-full rounded-lg border border-border-subtle bg-bg-base px-3 text-xs text-text-primary focus:border-accent focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-text-muted">x-gatesave-route</label>
+                  <input
+                    type="text"
+                    required
+                    value={ruleRouteKey}
+                    onChange={(e) => setRuleRouteKey(e.target.value)}
+                    className="h-9 w-full rounded-lg border border-border-subtle bg-bg-base px-3 font-mono text-xs text-text-primary focus:border-accent focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-text-muted">Primary Model</label>
+                  <select
+                    value={sourceModel}
+                    onChange={(e) => setSourceModel(e.target.value)}
+                    className="h-9 w-full rounded-lg border border-border-subtle bg-bg-base px-2.5 font-mono text-xs text-text-primary focus:border-accent focus:outline-none"
+                  >
+                    {Object.keys(MODEL_PRICING).map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-text-muted">Candidate Model</label>
+                  <select
+                    value={candidateModel}
+                    onChange={(e) => setCandidateModel(e.target.value)}
+                    className="h-9 w-full rounded-lg border border-border-subtle bg-bg-base px-2.5 font-mono text-xs text-text-primary focus:border-accent focus:outline-none"
+                  >
+                    {Object.keys(MODEL_PRICING).map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-text-muted">Sample %</label>
+                  <div className="flex gap-2">
+                    <input
+                      type="number"
+                      min={1}
+                      max={100}
+                      value={samplePct}
+                      onChange={(e) => setSamplePct(e.target.value)}
+                      className="h-9 w-20 rounded-lg border border-border-subtle bg-bg-base px-2.5 font-mono text-xs text-text-primary focus:border-accent focus:outline-none"
+                    />
+                    <Button type="submit" size="md" loading={creatingRule} className="flex-1">
+                      <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      Add
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            </form>
+          )}
+        </Card>
+      )}
+
       <Drawer
         open={selectedPair !== null}
         onClose={() => setSelectedPair(null)}
         title="Shadow Eval Evidence"
         subtitle={
           selectedPair
-            ? `${selectedPair.rec.routeKey} | ${selectedPair.rec.primaryModel} -> ${selectedPair.rec.candidateModel}`
+            ? `${selectedPair.rec.routeKey} | ${selectedPair.rec.primaryModel} -> ${selectedPair.rec.candidateModel} (Showing latest ${evidenceRows.length} of ${selectedPair.rec.sampleCount} samples)`
             : undefined
         }
       >
@@ -261,16 +457,17 @@ export default function SavingsPage() {
               className="rounded-lg border border-border-subtle bg-bg-base/70 p-3.5 text-xs"
             >
               <div className="flex items-center justify-between gap-2">
-                <Badge tone={ev.parityScore >= 85 ? 'success' : 'warn'}>
-                  Parity {ev.parityScore}/100
-                </Badge>
+                <div className="flex items-center gap-2">
+                  <Badge tone={ev.parityScore >= 85 ? 'success' : 'warn'}>
+                    Parity {ev.parityScore}/100
+                  </Badge>
+                  <span className="font-mono text-[10px] text-text-muted">{ev.id}</span>
+                </div>
                 <span className="font-mono text-[11px] text-text-muted">
                   judge: {ev.judgeModel}
                 </span>
               </div>
-              {ev.judgeReason && (
-                <p className="mt-2 text-text-primary">{ev.judgeReason}</p>
-              )}
+              {ev.judgeReason && <p className="mt-2 text-text-primary">{ev.judgeReason}</p>}
               <div className="mt-2 flex flex-wrap gap-4 font-mono text-[11px] text-text-muted tabular-nums">
                 <span>
                   Cost: {formatMicroUsd(ev.primaryCostMicroUsd, 4)} -&gt;{' '}

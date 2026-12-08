@@ -1,3 +1,5 @@
+import { LRUCache } from 'lru-cache';
+
 export interface RateLimitResult {
   allowed: boolean;
   limit: number;
@@ -11,11 +13,18 @@ interface Bucket {
 }
 
 /**
- * In-memory per-virtual-key fixed-window (60s) rate limiter.
+ * Bounded-memory (LRU) per-key / per-IP fixed-window (60s) rate limiter.
  * Single-instance MVP limitation: counters are local to this Node process.
  */
 export class InMemoryRateLimiter {
-  private readonly buckets = new Map<string, Bucket>();
+  private readonly buckets: LRUCache<string, Bucket>;
+
+  constructor(maxBuckets = 5000) {
+    this.buckets = new LRUCache<string, Bucket>({
+      max: maxBuckets,
+      ttl: 120_000,
+    });
+  }
 
   check(keyId: string, limitRpm: number, nowMs = Date.now()): RateLimitResult {
     const safeLimit = Math.max(1, limitRpm);
@@ -42,6 +51,7 @@ export class InMemoryRateLimiter {
     }
 
     existing.count += 1;
+    this.buckets.set(keyId, existing);
     return {
       allowed: true,
       limit: safeLimit,

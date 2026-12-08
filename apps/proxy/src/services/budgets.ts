@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, lte, ne, sql } from 'drizzle-orm';
 import { customerBudgets, type CustomerBudget, type GateSaveDb, type Organization } from '@gatesave/db';
 import {
   calculateCostMicroUsd,
@@ -14,12 +14,31 @@ export function getCurrentUtcMonth(date = new Date()): string {
   return `${year}-${month}`;
 }
 
+export function estimateRequestTokens(request: ChatCompletionRequest): {
+  promptTokens: number;
+  completionTokens: number;
+} {
+  const messageChars = request.messages
+    .map((m) => {
+      const text = extractTextContent(m.content);
+      const calls = m.tool_calls ? JSON.stringify(m.tool_calls) : '';
+      return `${text}${calls}`;
+    })
+    .join('\n');
+  const toolSchemaChars = request.tools ? JSON.stringify(request.tools) : '';
+  const promptTokens =
+    estimateTokensFromText(messageChars) + estimateTokensFromText(toolSchemaChars);
+  const completionTokens = request.max_tokens ?? 1024;
+  return { promptTokens, completionTokens };
+}
+
 export type BudgetEvaluation =
   | {
       action: 'allow';
       model: string;
       budget: CustomerBudget | null;
       estimatedCostMicroUsd: number;
+      reservedMicroUsd: number;
     }
   | {
       action: 'downgrade';
@@ -27,6 +46,7 @@ export type BudgetEvaluation =
       originalModel: string;
       budget: CustomerBudget;
       estimatedCostMicroUsd: number;
+      reservedMicroUsd: number;
     }
   | {
       action: 'block';
@@ -49,6 +69,36 @@ function parseOrgDowngradeMap(raw: string | null): Record<string, string> | null
   return null;
 }
 
+async function tryAtomicReserve(
+  db: GateSaveDb,
+  budgetId: string,
+  budgetMonth: string,
+  reserveMicroUsd: number,
+  hardLimitMicroUsd: number,
+  wasDowngraded: boolean,
+  now: Date,
+): Promise<boolean> {
+  const safeReserve = Math.max(0, Math.trunc(reserveMicroUsd));
+  const res = await db
+    .update(customerBudgets)
+    .set({
+      currentMonthSpendMicroUsd: sql`${customerBudgets.currentMonthSpendMicroUsd} + ${safeReserve}`,
+      downgradedCount: wasDowngraded
+        ? sql`${customerBudgets.downgradedCount} + 1`
+        : customerBudgets.downgradedCount,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(customerBudgets.id, budgetId),
+        eq(customerBudgets.budgetMonth, budgetMonth),
+        lte(sql`${customerBudgets.currentMonthSpendMicroUsd} + ${safeReserve}`, hardLimitMicroUsd),
+      ),
+    );
+
+  return (res.rowsAffected ?? 0) > 0;
+}
+
 export async function evaluateCustomerBudget(params: {
   db: GateSaveDb;
   org: Organization;
@@ -59,7 +109,13 @@ export async function evaluateCustomerBudget(params: {
 }): Promise<BudgetEvaluation> {
   const { db, org, customerId, targetModel, request, now = new Date() } = params;
   if (!customerId) {
-    return { action: 'allow', model: targetModel, budget: null, estimatedCostMicroUsd: 0 };
+    return {
+      action: 'allow',
+      model: targetModel,
+      budget: null,
+      estimatedCostMicroUsd: 0,
+      reservedMicroUsd: 0,
+    };
   }
 
   const rows = await db
@@ -70,7 +126,13 @@ export async function evaluateCustomerBudget(params: {
 
   let budget = rows[0];
   if (!budget) {
-    return { action: 'allow', model: targetModel, budget: null, estimatedCostMicroUsd: 0 };
+    return {
+      action: 'allow',
+      model: targetModel,
+      budget: null,
+      estimatedCostMicroUsd: 0,
+      reservedMicroUsd: 0,
+    };
   }
 
   const currentMonth = getCurrentUtcMonth(now);
@@ -83,29 +145,45 @@ export async function evaluateCustomerBudget(params: {
         downgradedCount: 0,
         updatedAt: now,
       })
-      .where(eq(customerBudgets.id, budget.id));
+      .where(and(eq(customerBudgets.id, budget.id), ne(customerBudgets.budgetMonth, currentMonth)));
 
-    budget = {
-      ...budget,
-      budgetMonth: currentMonth,
-      currentMonthSpendMicroUsd: 0,
-      downgradedCount: 0,
-      updatedAt: now,
-    };
+    const refreshed = await db
+      .select()
+      .from(customerBudgets)
+      .where(eq(customerBudgets.id, budget.id))
+      .limit(1);
+    budget = refreshed[0] ?? budget;
   }
 
-  const promptText = request.messages.map((m) => extractTextContent(m.content)).join('\n');
-  const estPromptTokens = estimateTokensFromText(promptText);
-  const estCompletionTokens = request.max_tokens ?? 512;
-  const estPrimaryCost = calculateCostMicroUsd(targetModel, estPromptTokens, estCompletionTokens);
+  const { promptTokens, completionTokens } = estimateRequestTokens(request);
+  const estPrimaryCost = calculateCostMicroUsd(targetModel, promptTokens, completionTokens);
 
   if (budget.currentMonthSpendMicroUsd + estPrimaryCost <= budget.monthlyLimitMicroUsd) {
-    return {
-      action: 'allow',
-      model: targetModel,
-      budget,
-      estimatedCostMicroUsd: estPrimaryCost,
-    };
+    const reserved = await tryAtomicReserve(
+      db,
+      budget.id,
+      currentMonth,
+      estPrimaryCost,
+      budget.hardLimitMicroUsd,
+      false,
+      now,
+    );
+    if (reserved) {
+      return {
+        action: 'allow',
+        model: targetModel,
+        budget,
+        estimatedCostMicroUsd: estPrimaryCost,
+        reservedMicroUsd: estPrimaryCost,
+      };
+    }
+    // Re-read after concurrent update exceeded limit
+    const latest = await db
+      .select()
+      .from(customerBudgets)
+      .where(eq(customerBudgets.id, budget.id))
+      .limit(1);
+    budget = latest[0] ?? budget;
   }
 
   // Monthly soft cap exceeded -> attempt auto-downgrade
@@ -113,7 +191,16 @@ export async function evaluateCustomerBudget(params: {
   const cheaperModel = resolveDowngradeModel(targetModel, orgMap, budget.downgradeModel);
 
   if (!cheaperModel) {
-    if (budget.currentMonthSpendMicroUsd + estPrimaryCost > budget.hardLimitMicroUsd) {
+    const reservedPrimary = await tryAtomicReserve(
+      db,
+      budget.id,
+      currentMonth,
+      estPrimaryCost,
+      budget.hardLimitMicroUsd,
+      false,
+      now,
+    );
+    if (!reservedPrimary) {
       return {
         action: 'block',
         statusCode: 402,
@@ -127,11 +214,21 @@ export async function evaluateCustomerBudget(params: {
       model: targetModel,
       budget,
       estimatedCostMicroUsd: estPrimaryCost,
+      reservedMicroUsd: estPrimaryCost,
     };
   }
 
-  const estCheaperCost = calculateCostMicroUsd(cheaperModel, estPromptTokens, estCompletionTokens);
-  if (budget.currentMonthSpendMicroUsd + estCheaperCost > budget.hardLimitMicroUsd) {
+  const estCheaperCost = calculateCostMicroUsd(cheaperModel, promptTokens, completionTokens);
+  const reservedCheaper = await tryAtomicReserve(
+    db,
+    budget.id,
+    currentMonth,
+    estCheaperCost,
+    budget.hardLimitMicroUsd,
+    true,
+    now,
+  );
+  if (!reservedCheaper) {
     return {
       action: 'block',
       statusCode: 402,
@@ -147,28 +244,26 @@ export async function evaluateCustomerBudget(params: {
     originalModel: targetModel,
     budget,
     estimatedCostMicroUsd: estCheaperCost,
+    reservedMicroUsd: estCheaperCost,
   };
 }
 
-export async function recordCustomerSpend(
+export async function reconcileCustomerSpend(
   db: GateSaveDb,
   budgetId: string,
-  costMicroUsd: number,
-  wasDowngraded: boolean,
+  reservedMicroUsd: number,
+  actualMicroUsd: number,
   now = new Date(),
 ): Promise<void> {
-  const safeCost = Math.max(0, Math.trunc(costMicroUsd));
+  const delta = Math.trunc(actualMicroUsd) - Math.trunc(reservedMicroUsd);
+  if (delta === 0) return;
   const currentMonth = getCurrentUtcMonth(now);
 
   await db
     .update(customerBudgets)
     .set({
-      currentMonthSpendMicroUsd: sql`CASE WHEN ${customerBudgets.budgetMonth} = ${currentMonth} THEN ${customerBudgets.currentMonthSpendMicroUsd} + ${safeCost} ELSE ${safeCost} END`,
-      downgradedCount: wasDowngraded
-        ? sql`CASE WHEN ${customerBudgets.budgetMonth} = ${currentMonth} THEN ${customerBudgets.downgradedCount} + 1 ELSE 1 END`
-        : customerBudgets.downgradedCount,
-      budgetMonth: currentMonth,
+      currentMonthSpendMicroUsd: sql`MAX(0, ${customerBudgets.currentMonthSpendMicroUsd} + ${delta})`,
       updatedAt: now,
     })
-    .where(eq(customerBudgets.id, budgetId));
+    .where(and(eq(customerBudgets.id, budgetId), eq(customerBudgets.budgetMonth, currentMonth)));
 }

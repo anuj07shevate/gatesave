@@ -13,9 +13,10 @@ const deleteOrgSchema = z.object({
 
 async function purgeProxyOrgCache(orgId: string): Promise<void> {
   const env = getWebEnv();
+  const timestamp = Math.floor(Date.now() / 1000);
   const sig = crypto
     .createHmac('sha256', env.ENCRYPTION_KEY)
-    .update(`purge:${orgId}`)
+    .update(`purge:${orgId}:${timestamp}`)
     .digest('hex');
 
   try {
@@ -25,7 +26,7 @@ async function purgeProxyOrgCache(orgId: string): Promise<void> {
         'Content-Type': 'application/json',
         'x-gatesave-internal-auth': sig,
       },
-      body: JSON.stringify({ orgId }),
+      body: JSON.stringify({ orgId, timestamp }),
       signal: AbortSignal.timeout(3000),
     });
   } catch {

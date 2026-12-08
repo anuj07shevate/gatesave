@@ -40,7 +40,11 @@ export const openAiToolSchema = z.object({
 });
 
 export const chatCompletionRequestSchema = z.object({
-  model: z.string().min(1),
+  model: z
+    .string()
+    .min(1)
+    .max(128)
+    .regex(/^[a-zA-Z0-9._:/-]+$/, 'Model contains unsupported characters'),
   messages: z.array(openAiMessageSchema).min(1),
   temperature: z.number().min(0).max(2).optional(),
   max_tokens: z.number().int().positive().max(1_000_000).optional(),
@@ -99,12 +103,17 @@ export const upsertProviderKeySchema = z.object({
   apiKey: z.string().min(4).max(512),
 });
 
-export const upsertCustomerBudgetSchema = z.object({
-  customerId: z.string().min(1).max(128),
-  monthlyLimitMicroUsd: z.number().int().nonnegative(),
-  hardLimitMicroUsd: z.number().int().nonnegative(),
-  downgradeModel: z.string().min(1).max(64).nullable().optional(),
-});
+export const upsertCustomerBudgetSchema = z
+  .object({
+    customerId: z.string().min(1).max(128),
+    monthlyLimitMicroUsd: z.number().int().nonnegative(),
+    hardLimitMicroUsd: z.number().int().nonnegative(),
+    downgradeModel: z.string().min(1).max(64).nullable().optional(),
+  })
+  .refine((d) => d.hardLimitMicroUsd >= d.monthlyLimitMicroUsd, {
+    message: 'Hard limit must be greater than or equal to the soft monthly limit',
+    path: ['hardLimitMicroUsd'],
+  });
 
 export const createRoutingRuleSchema = z.object({
   name: z.string().min(1).max(80),

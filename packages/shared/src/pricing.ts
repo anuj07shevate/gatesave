@@ -181,6 +181,7 @@ export const DEFAULT_FAILOVER_MAP: Record<string, FailoverTarget> = {
   'gemini-2.5-flash': { provider: 'openai', model: 'gpt-4o-mini' },
   'mock-pro': { provider: 'mock', model: 'mock-standard' },
   'mock-standard': { provider: 'mock', model: 'mock-mini' },
+  'mock-mini': { provider: 'mock', model: 'mock-standard' },
 };
 
 /**
@@ -215,14 +216,21 @@ export function resolveDowngradeModel(
   orgOverrides?: Record<string, string> | null,
   customerOverride?: string | null,
 ): string | null {
+  let candidate: string | null;
   if (customerOverride && customerOverride !== model) {
-    return customerOverride;
+    candidate = customerOverride;
+  } else if (orgOverrides && orgOverrides[model] && orgOverrides[model] !== model) {
+    candidate = orgOverrides[model] ?? null;
+  } else {
+    const fallback = DEFAULT_DOWNGRADE_MAP[model];
+    candidate = fallback && fallback !== model ? fallback : null;
   }
-  if (orgOverrides && orgOverrides[model] && orgOverrides[model] !== model) {
-    return orgOverrides[model];
-  }
-  const fallback = DEFAULT_DOWNGRADE_MAP[model];
-  return fallback && fallback !== model ? fallback : null;
+
+  if (!candidate) return null;
+  // Never "downgrade" to a model that is equal or more expensive
+  const origCost = calculateCostMicroUsd(model, 1000, 1000);
+  const candCost = calculateCostMicroUsd(candidate, 1000, 1000);
+  return candCost < origCost ? candidate : null;
 }
 
 /**

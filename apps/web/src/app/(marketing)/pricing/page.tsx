@@ -53,6 +53,16 @@ const TIERS = [
   },
 ];
 
+const MATRIX_ROWS = [
+  { feature: 'Monthly proxied requests', free: '100k', pro: '2M', team: '10M+' },
+  { feature: 'OpenAI / Anthropic / Gemini / Mock', free: 'Included', pro: 'Included', team: 'Included' },
+  { feature: 'Exact caching (LRU / Redis)', free: 'LRU', pro: 'LRU', team: 'LRU + Redis' },
+  { feature: 'Loop circuit breaker', free: 'Included', pro: 'Configurable', team: 'Configurable' },
+  { feature: 'Per-customer auto-downgrades', free: '1 customer', pro: 'Unlimited', team: 'Unlimited' },
+  { feature: 'Shadow testing & 1-Click Savings', free: '—', pro: 'Included', team: 'Included' },
+  { feature: 'Virtual keys', free: '1', pro: '25', team: 'Unlimited' },
+];
+
 export default function PricingPage() {
   return (
     <div className="min-h-screen bg-bg-base text-text-primary">
@@ -64,8 +74,8 @@ export default function PricingPage() {
             Transparent gateway pricing
           </h1>
           <p className="mt-3 text-base text-text-muted">
-            All listed prices are placeholder beta tiers. GateSave also runs locally and on $0
-            cloud free tiers (Vercel + Render + Turso) with zero paid services.
+            All listed prices are placeholder beta tiers. You can also self-host GateSave locally
+            with zero paid services.
           </p>
         </div>
 
@@ -108,6 +118,35 @@ export default function PricingPage() {
             </Card>
           ))}
         </div>
+
+        {/* Plan Comparison Matrix */}
+        <section className="mt-14 space-y-4">
+          <h2 className="text-xl font-semibold tracking-tight text-text-primary">
+            Plan Comparison Matrix
+          </h2>
+          <div className="overflow-x-auto rounded-xl border border-border-subtle bg-bg-surface">
+            <table className="w-full border-collapse text-left text-xs">
+              <thead className="border-b border-border-subtle bg-bg-raised/40 text-text-muted">
+                <tr>
+                  <th className="px-4 py-3 font-semibold">Capability</th>
+                  <th className="px-4 py-3 font-semibold">Free</th>
+                  <th className="px-4 py-3 font-semibold text-accent">Pro</th>
+                  <th className="px-4 py-3 font-semibold">Team</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-subtle">
+                {MATRIX_ROWS.map((row) => (
+                  <tr key={row.feature} className="hover:bg-bg-raised/30">
+                    <td className="px-4 py-3 font-medium text-text-primary">{row.feature}</td>
+                    <td className="px-4 py-3 font-mono text-text-muted">{row.free}</td>
+                    <td className="px-4 py-3 font-mono text-text-primary">{row.pro}</td>
+                    <td className="px-4 py-3 font-mono text-text-muted">{row.team}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
 
         <Card className="mt-12 flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
           <div>

@@ -32,6 +32,7 @@ export const webEnvSchema = dbEnvSchema.extend({
     .string()
     .min(32, 'ENCRYPTION_KEY must be at least 32 characters'),
   ENCRYPTION_KEY_VERSION: z.coerce.number().int().positive().default(1),
+  ENCRYPTION_PREVIOUS_KEYS: z.string().optional(),
   PROXY_URL: z.url().default('http://localhost:4000'),
   DEMO_VIRTUAL_KEY: z.string().optional(),
 });

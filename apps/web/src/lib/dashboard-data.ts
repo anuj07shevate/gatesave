@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { and, desc, eq, gte } from 'drizzle-orm';
+import { and, desc, eq, gte, like } from 'drizzle-orm';
 import {
   customerBudgets,
   encryptSecret,
@@ -30,6 +30,7 @@ export interface OverviewData {
   savedTotalMicroUsd: number;
   savedCacheMicroUsd: number;
   savedDowngradeMicroUsd: number;
+  savedLoopMicroUsd: number;
   avgLatencyMs: number;
   cacheHits: number;
   downgradedCount: number;
@@ -124,8 +125,8 @@ export async function getOverviewMetrics(
     modelMap.set(log.actualModel, mBucket);
   }
 
-  const loopSavedMicro = loops.reduce((acc, l) => acc + l.estimatedSavedMicroUsd, 0);
-  const savedTotalMicroUsd = savedCacheMicroUsd + savedDowngradeMicroUsd + loopSavedMicro;
+  const savedLoopMicroUsd = loops.reduce((acc, l) => acc + l.estimatedSavedMicroUsd, 0);
+  const savedTotalMicroUsd = savedCacheMicroUsd + savedDowngradeMicroUsd + savedLoopMicroUsd;
 
   const dailySeries = Array.from(dayMap.entries()).map(([date, bucket]) => ({
     date: date.slice(5),
@@ -145,6 +146,7 @@ export async function getOverviewMetrics(
     savedTotalMicroUsd,
     savedCacheMicroUsd,
     savedDowngradeMicroUsd,
+    savedLoopMicroUsd,
     avgLatencyMs: logs.length > 0 ? Math.round(totalLatency / logs.length) : 0,
     cacheHits,
     downgradedCount,
@@ -188,6 +190,7 @@ export async function getSavingsData(
   db: GateSaveDb,
   orgId: string,
 ): Promise<SavingsDashboardData> {
+  const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
   const [evals, rules, logs] = await Promise.all([
     db
       .select()
@@ -201,7 +204,7 @@ export async function getSavingsData(
         requestedModel: requestLogs.requestedModel,
       })
       .from(requestLogs)
-      .where(eq(requestLogs.orgId, orgId)),
+      .where(and(eq(requestLogs.orgId, orgId), gte(requestLogs.createdAt, sevenDaysAgo))),
   ]);
 
   const groups = new Map<
@@ -260,7 +263,7 @@ export async function getSavingsData(
     const observed7d = logs.filter(
       (l) =>
         l.requestedModel === group.primaryModel &&
-        (l.routeKey === group.routeKey || group.routeKey === 'default'),
+        (l.routeKey ?? 'default') === group.routeKey,
     ).length;
     const projectedMonthlyReqs = Math.max(group.rows.length, Math.round((observed7d * 30) / 7));
 
@@ -371,6 +374,69 @@ export async function applyRouteSwitch(
   });
 
   return { ok: true, ruleId };
+}
+
+export async function revertRouteSwitch(
+  db: GateSaveDb,
+  orgId: string,
+  input: { routeKey: string; primaryModel: string },
+): Promise<boolean> {
+  const targetProvider = inferProviderFromModel(input.primaryModel);
+  const res = await db
+    .update(routingRules)
+    .set({
+      targetProvider,
+      targetModel: input.primaryModel,
+      appliedAt: null,
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(routingRules.orgId, orgId),
+        eq(routingRules.routeKey, input.routeKey),
+        eq(routingRules.sourceModel, input.primaryModel),
+      ),
+    );
+  return (res.rowsAffected ?? 0) > 0;
+}
+
+export async function createOrgRoutingRule(
+  db: GateSaveDb,
+  orgId: string,
+  input: {
+    name: string;
+    routeKey: string;
+    sourceModel: string;
+    targetProvider: ProviderId;
+    targetModel: string;
+    shadowEnabled: boolean;
+    shadowSampleRatePct: number;
+    shadowCandidateProvider?: ProviderId | null;
+    shadowCandidateModel?: string | null;
+    judgeModel?: string | null;
+  },
+) {
+  const id = `rule_${crypto.randomBytes(8).toString('hex')}`;
+  const now = new Date();
+  await db.insert(routingRules).values({
+    id,
+    orgId,
+    name: input.name,
+    routeKey: input.routeKey,
+    sourceModel: input.sourceModel,
+    targetProvider: input.targetProvider,
+    targetModel: input.targetModel,
+    shadowEnabled: input.shadowEnabled,
+    shadowSampleRatePct: input.shadowSampleRatePct,
+    shadowCandidateProvider: input.shadowCandidateProvider ?? null,
+    shadowCandidateModel: input.shadowCandidateModel ?? null,
+    judgeModel: input.judgeModel ?? null,
+    isActive: true,
+    appliedAt: null,
+    createdAt: now,
+    updatedAt: now,
+  });
+  return id;
 }
 
 export async function getKeysAndSettings(db: GateSaveDb, orgId: string) {
@@ -581,10 +647,10 @@ export async function getOrgLogs(
     conditions.push(eq(requestLogs.status, filters.status));
   }
   if (filters?.model && filters.model.trim()) {
-    conditions.push(eq(requestLogs.actualModel, filters.model.trim()));
+    conditions.push(like(requestLogs.actualModel, `%${filters.model.trim()}%`));
   }
   if (filters?.customerId && filters.customerId.trim()) {
-    conditions.push(eq(requestLogs.customerId, filters.customerId.trim()));
+    conditions.push(like(requestLogs.customerId, `%${filters.customerId.trim()}%`));
   }
 
   const limit = Math.max(1, Math.min(200, filters?.limit ?? 60));

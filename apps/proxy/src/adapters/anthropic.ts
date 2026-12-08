@@ -124,6 +124,13 @@ function toAnthropicPayload(
       input_schema: t.function.parameters ?? { type: 'object', properties: {} },
     }));
   }
+  if (request.tool_choice !== undefined) {
+    if (request.tool_choice === 'auto') payload.tool_choice = { type: 'auto' };
+    else if (request.tool_choice === 'required') payload.tool_choice = { type: 'any' };
+    else if (typeof request.tool_choice === 'object') {
+      payload.tool_choice = { type: 'tool', name: request.tool_choice.function.name };
+    }
+  }
 
   return payload;
 }
@@ -231,6 +238,7 @@ export class AnthropicAdapter implements ProviderAdapter {
         if (!evt.data || evt.data === '[DONE]') continue;
         const payload = JSON.parse(evt.data) as {
           type?: string;
+          error?: { message?: string };
           message?: { usage?: { input_tokens?: number } };
           content_block?: { type?: string; id?: string; name?: string };
           delta?: { type?: string; text?: string; partial_json?: string; stop_reason?: string };
@@ -238,6 +246,14 @@ export class AnthropicAdapter implements ProviderAdapter {
         };
 
         const eventType = payload.type ?? evt.event;
+
+        if (eventType === 'error') {
+          throw new ProviderHttpError(
+            'anthropic',
+            502,
+            payload.error?.message ?? 'Anthropic stream error event',
+          );
+        }
 
         if (eventType === 'message_start') {
           inputTokens = payload.message?.usage?.input_tokens ?? 0;

@@ -644,9 +644,10 @@ describe('GateSave Proxy Core (Phase 2)', () => {
     });
     expect(unauthPurge.status).toBe(401);
 
+    const ts = Math.floor(Date.now() / 1000);
     const sig = crypto
       .createHmac('sha256', env.ENCRYPTION_KEY)
-      .update('purge:org_purge_a')
+      .update(`purge:org_purge_a:${ts}`)
       .digest('hex');
     const authPurge = await app.request('/v1/internal/org-cache-purge', {
       method: 'POST',
@@ -654,7 +655,7 @@ describe('GateSave Proxy Core (Phase 2)', () => {
         'content-type': 'application/json',
         'x-gatesave-internal-auth': sig,
       },
-      body: JSON.stringify({ orgId: 'org_purge_a' }),
+      body: JSON.stringify({ orgId: 'org_purge_a', timestamp: ts }),
     });
     expect(authPurge.status).toBe(200);
     const purgeJson = (await authPurge.json()) as { ok: boolean; purgedCacheEntries: number };
@@ -674,5 +675,99 @@ describe('GateSave Proxy Core (Phase 2)', () => {
       body: JSON.stringify(payload),
     });
     expect(afterB.headers.get('x-gatesave-cache')).toBe('HIT');
+  });
+
+  it('halts agent loops even when tool_call_id rotates on every retry turn', async () => {
+    const { rawKey } = await seedOrgAndKey(db, {
+      id: 'org_loop_tool_id',
+      slug: 'loop-tool-id',
+      loopMaxRepeats: 5,
+    });
+    const { app } = createProxyApp(makeTestEnv(), { db });
+
+    for (let i = 1; i <= 5; i += 1) {
+      const res = await app.request('/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${rawKey}`,
+          'content-type': 'application/json',
+          'x-session-id': 'sess_rotating_ids',
+        },
+        body: JSON.stringify({
+          model: 'mock-mini',
+          messages: [
+            { role: 'user', content: 'Fetch weather' },
+            { role: 'tool', tool_call_id: `call_${i}`, content: '{"error":"timeout"}' },
+          ],
+          gatesave: { mock_latency_ms: 0 },
+        }),
+      });
+      expect(res.status).toBe(200);
+    }
+
+    const halted = await app.request('/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${rawKey}`,
+        'content-type': 'application/json',
+        'x-session-id': 'sess_rotating_ids',
+      },
+      body: JSON.stringify({
+        model: 'mock-mini',
+        messages: [
+          { role: 'user', content: 'Fetch weather' },
+          { role: 'tool', tool_call_id: 'call_6', content: '{"error":"timeout"}' },
+        ],
+      }),
+    });
+    expect(halted.status).toBe(429);
+  });
+
+  it('prevents concurrent requests from bypassing customer hard budget cap via atomic reservation', async () => {
+    const { orgId, rawKey } = await seedOrgAndKey(db, {
+      id: 'org_race',
+      slug: 'org-race',
+    });
+    const now = new Date();
+    const month = getCurrentUtcMonth(now);
+
+    // Budget allows only ~1 mock-mini call (~200 micro-USD), hard cap 500 micro-USD
+    await db.insert(customerBudgets).values({
+      id: 'bud_race',
+      orgId,
+      customerId: 'cust_race',
+      monthlyLimitMicroUsd: 350,
+      hardLimitMicroUsd: 500,
+      currentMonthSpendMicroUsd: 0,
+      budgetMonth: month,
+      downgradedCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const { app } = createProxyApp(makeTestEnv(), { db });
+    const reqInit = () => ({
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${rawKey}`,
+        'content-type': 'application/json',
+        'x-customer-id': 'cust_race',
+      },
+      body: JSON.stringify({
+        model: 'mock-mini',
+        max_tokens: 512, // est cost ~308 micro-USD -> only 1 call fits under 500 hard cap
+        messages: [{ role: 'user', content: 'Concurrent budget test' }],
+        gatesave: { mock_latency_ms: 10 },
+      }),
+    });
+
+    const [r1, r2, r3] = await Promise.all([
+      app.request('/v1/chat/completions', reqInit()),
+      app.request('/v1/chat/completions', reqInit()),
+      app.request('/v1/chat/completions', reqInit()),
+    ]);
+
+    const statuses = [r1.status, r2.status, r3.status].sort();
+    expect(statuses).toEqual([200, 402, 402]);
   });
 });

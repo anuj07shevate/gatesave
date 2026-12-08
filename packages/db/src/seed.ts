@@ -47,18 +47,19 @@ export async function seedDemoOrg(customDb?: GateSaveDb): Promise<{
   const demoVirtualKey = process.env.DEMO_VIRTUAL_KEY?.trim() || DEFAULT_DEMO_VIRTUAL_KEY;
   const rng = createSeededRng(20261208);
 
-  // Clean existing demo org rows (cascades from organizations, plus explicit safety deletes)
-  await db.delete(shadowEvals).where(eq(shadowEvals.orgId, DEMO_ORG_ID));
-  await db.delete(loopEvents).where(eq(loopEvents.orgId, DEMO_ORG_ID));
-  await db.delete(requestLogs).where(eq(requestLogs.orgId, DEMO_ORG_ID));
-  await db.delete(routingRules).where(eq(routingRules.orgId, DEMO_ORG_ID));
-  await db.delete(customerBudgets).where(eq(customerBudgets.orgId, DEMO_ORG_ID));
-  await db.delete(virtualKeys).where(eq(virtualKeys.orgId, DEMO_ORG_ID));
-  await db.delete(users).where(eq(users.orgId, DEMO_ORG_ID));
-  await db.delete(organizations).where(eq(organizations.id, DEMO_ORG_ID));
+  return db.transaction(async (tx) => {
+    // Clean existing demo org rows (cascades from organizations, plus explicit safety deletes)
+    await tx.delete(shadowEvals).where(eq(shadowEvals.orgId, DEMO_ORG_ID));
+    await tx.delete(loopEvents).where(eq(loopEvents.orgId, DEMO_ORG_ID));
+    await tx.delete(requestLogs).where(eq(requestLogs.orgId, DEMO_ORG_ID));
+    await tx.delete(routingRules).where(eq(routingRules.orgId, DEMO_ORG_ID));
+    await tx.delete(customerBudgets).where(eq(customerBudgets.orgId, DEMO_ORG_ID));
+    await tx.delete(virtualKeys).where(eq(virtualKeys.orgId, DEMO_ORG_ID));
+    await tx.delete(users).where(eq(users.orgId, DEMO_ORG_ID));
+    await tx.delete(organizations).where(eq(organizations.id, DEMO_ORG_ID));
 
-  // 1. Demo Organization (Mock Provider only, storeBodies = false)
-  await db.insert(organizations).values({
+    // 1. Demo Organization (Mock Provider only, storeBodies = false)
+    await tx.insert(organizations).values({
     id: DEMO_ORG_ID,
     name: 'Acme AI (Live Demo)',
     slug: 'acme-ai-demo',
@@ -72,7 +73,7 @@ export async function seedDemoOrg(customDb?: GateSaveDb): Promise<{
   });
 
   // 2. Demo User
-  await db.insert(users).values({
+  await tx.insert(users).values({
     id: DEMO_USER_ID,
     orgId: DEMO_ORG_ID,
     email: DEMO_USER_EMAIL,
@@ -84,7 +85,7 @@ export async function seedDemoOrg(customDb?: GateSaveDb): Promise<{
 
   // 3. Demo Virtual Key
   const demoKeyId = 'vk_demo_primary';
-  await db.insert(virtualKeys).values({
+  await tx.insert(virtualKeys).values({
     id: demoKeyId,
     orgId: DEMO_ORG_ID,
     name: 'Demo Gateway Key',
@@ -98,7 +99,7 @@ export async function seedDemoOrg(customDb?: GateSaveDb): Promise<{
 
   // 4. 3 Auto-Downgraded Customers (UTC current month)
   const budgetMonth = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
-  await db.insert(customerBudgets).values([
+  await tx.insert(customerBudgets).values([
     {
       id: 'bud_demo_1',
       orgId: DEMO_ORG_ID,
@@ -145,7 +146,7 @@ export async function seedDemoOrg(customDb?: GateSaveDb): Promise<{
   const ruleCodeId = 'rule_demo_code';
   const ruleExtractId = 'rule_demo_extract';
 
-  await db.insert(routingRules).values([
+  await tx.insert(routingRules).values([
     {
       id: ruleSupportId,
       orgId: DEMO_ORG_ID,
@@ -297,7 +298,7 @@ export async function seedDemoOrg(customDb?: GateSaveDb): Promise<{
   const loopSaved1 = calculateCostMicroUsd('mock-pro', 1400, 450) * 12;
   const loopSaved2 = calculateCostMicroUsd('mock-standard', 1100, 380) * 9;
 
-  await db.insert(loopEvents).values([
+  await tx.insert(loopEvents).values([
     {
       id: 'loop_demo_1',
       orgId: DEMO_ORG_ID,
@@ -391,7 +392,7 @@ export async function seedDemoOrg(customDb?: GateSaveDb): Promise<{
 
   // Batch insert logs (chunks of 50 for SQLite bind limits)
   for (let idx = 0; idx < logRows.length; idx += 50) {
-    await db.insert(requestLogs).values(logRows.slice(idx, idx + 50));
+    await tx.insert(requestLogs).values(logRows.slice(idx, idx + 50));
   }
 
   // 8. Pre-computed Shadow Evals:
@@ -467,10 +468,11 @@ export async function seedDemoOrg(customDb?: GateSaveDb): Promise<{
   }
 
   for (let idx = 0; idx < evalRows.length; idx += 50) {
-    await db.insert(shadowEvals).values(evalRows.slice(idx, idx + 50));
+    await tx.insert(shadowEvals).values(evalRows.slice(idx, idx + 50));
   }
 
   return { orgId: DEMO_ORG_ID, userId: DEMO_USER_ID, demoVirtualKey };
+  });
 }
 
 const isEntrypoint =

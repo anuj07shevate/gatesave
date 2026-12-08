@@ -1,13 +1,25 @@
 import { NextResponse } from 'next/server';
 import { getDb } from '@gatesave/db';
 import { applyRouteSwitchSchema } from '@gatesave/shared';
+import { verifySameOriginCsrf } from '@/lib/csrf';
 import { applyRouteSwitch } from '@/lib/dashboard-data';
 import { getAuthSession } from '@/lib/session';
 
 export async function POST(req: Request) {
+  if (!verifySameOriginCsrf(req)) {
+    return NextResponse.json({ error: 'Invalid CSRF or cross-origin request' }, { status: 403 });
+  }
+
   const session = await getAuthSession();
   if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  if (session.user.role === 'member') {
+    return NextResponse.json(
+      { error: 'Forbidden: owner, admin, or demo role required.' },
+      { status: 403 },
+    );
   }
 
   let body: unknown;

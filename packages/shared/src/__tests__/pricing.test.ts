@@ -7,6 +7,7 @@ import {
   parseEnv,
   proxyEnvSchema,
   resolveDowngradeModel,
+  upsertCustomerBudgetSchema,
 } from '../index.js';
 
 describe('pricing & micro-dollar math', () => {
@@ -51,5 +52,22 @@ describe('schemas & env validation', () => {
     expect(() =>
       parseEnv(proxyEnvSchema, { ENCRYPTION_KEY: 'short' }, 'proxy'),
     ).toThrow(/Invalid environment configuration/);
+  });
+
+  it('rejects budgets where soft monthly limit exceeds hard limit and rejects unsafe model chars', () => {
+    expect(
+      upsertCustomerBudgetSchema.safeParse({
+        customerId: 'cust_1',
+        monthlyLimitMicroUsd: 20_000_000,
+        hardLimitMicroUsd: 10_000_000,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      chatCompletionRequestSchema.safeParse({
+        model: "gpt-4o\r\nX-Injected: 1",
+        messages: [{ role: 'user', content: 'hi' }],
+      }).success,
+    ).toBe(false);
   });
 });

@@ -56,7 +56,10 @@ export function DashboardShell({
   async function handleLogout() {
     setLoggingOut(true);
     try {
-      await fetch('/api/auth/logout', { method: 'POST' });
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { 'x-gatesave-csrf': '1' },
+      });
       router.push('/login');
       router.refresh();
     } finally {

@@ -186,9 +186,15 @@ export class ShadowEvaluator {
     });
     if (!candidateKeyRes.ok) return;
 
+    const sanitizedRequest: ChatCompletionRequest = {
+      ...job.request,
+      stream: false,
+      gatesave: undefined,
+    };
+
     const candidateStart = Date.now();
     const candidateResponse = await this.adapters[candidateProvider].complete({
-      request: { ...job.request, stream: false },
+      request: sanitizedRequest,
       model: candidateModel,
       apiKey: candidateKeyRes.apiKey,
       timeoutMs: 30_000,
@@ -202,22 +208,27 @@ export class ShadowEvaluator {
       candidateResponse.usage?.completion_tokens ?? 0,
     );
 
-    // Choose judge model distinct from candidateModel
+    // Choose judge model distinct from candidateModel (never silently leak prompts to an unconfigured external provider)
     let judgeModel = selectJudgeModel(job.primaryModel, candidateModel, job.rule.judgeModel);
     let judgeProvider = inferProviderFromModel(judgeModel);
-    let judgeKeyRes = await resolveProviderApiKey({
-      db: job.db,
-      org: job.org,
-      provider: judgeProvider,
-      keyRing: job.keyRing,
-    });
+    let judgeKeyRes =
+      judgeProvider === 'mock' || judgeModel === job.rule.judgeModel
+        ? await resolveProviderApiKey({
+            db: job.db,
+            org: job.org,
+            provider: judgeProvider,
+            keyRing: job.keyRing,
+          })
+        : ({ ok: false, status: 400, message: 'Skipped external judge' } as const);
 
-    // If org is demo or doesn't have a key for the external judge, fall back to a mock judge
-    // (still ensuring judgeModel !== candidateModel)
     if (!judgeKeyRes.ok) {
-      judgeModel = candidateModel === 'mock-judge' ? 'mock-standard' : 'mock-judge';
-      judgeProvider = 'mock';
-      judgeKeyRes = { ok: true, apiKey: 'mock-internal-key' };
+      if (job.org.isDemo || candidateProvider === 'mock') {
+        judgeModel = candidateModel === 'mock-judge' ? 'mock-standard' : 'mock-judge';
+        judgeProvider = 'mock';
+        judgeKeyRes = { ok: true, apiKey: 'mock-internal-key' };
+      } else {
+        return;
+      }
     }
 
     if (judgeModel === candidateModel) {

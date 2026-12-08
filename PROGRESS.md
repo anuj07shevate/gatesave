@@ -1,5 +1,23 @@
 # GateSave Progress
 
+## Security Hardening & First-Time-User UX Audit Fixes — COMPLETE
+**Date:** 2026-12-08
+
+### Done
+- **Security & Concurrency Hardening**:
+  - Enforced `requireOwnerOrAdmin` RBAC and `forbidDemoOrg` write protections across `/api/dashboard/keys`, `/api/dashboard/budgets`, and `/api/dashboard/routing`; demo visitors can only test `/dashboard/playground` and `Apply`/`Revert` on 1-Click Savings.
+  - Enforced `verifySameOriginCsrf` (`x-gatesave-csrf: 1` + same-origin check) across all state-changing dashboard endpoints and `/api/auth/logout`, plus `verifyOptionalSameOrigin` and per-IP rate limiting on `/api/auth/login`, `/api/auth/signup`, and `/api/auth/demo`.
+  - Wrapped `seedDemoOrg` (`packages/db/src/seed.ts`) and `/api/auth/signup` inside `db.transaction(...)`; added single-flight deduplication + 30s cooldown to `/api/auth/demo`.
+  - Switched login/signup password hashing to async `scrypt` (`hashPasswordAsync`, `verifyPasswordAsync`) with constant-time dummy verification on unknown emails.
+  - Implemented atomic pre-flight budget reservation & post-response reconciliation (`tryAtomicReserve`, `reconcileCustomerSpend`) in `apps/proxy/src/services/budgets.ts`, plus `LoopBreaker` pre-flight spend reservation, `LRUCache` memory bounds in `LoopBreaker` & `InMemoryRateLimiter`, and `tool_call_id` exclusion in `computeLoopSignatureHash`.
+  - Fixed SSE client-abort safety (`AbortController` linked to `cancel()`, guarded `streamClosed` before `enqueue`/`close`), removed `?? rules[0]` route hijacking in `routing.ts`, prevented failover cache poisoning, added 1 MB body limit + pre-auth IP throttling + timestamped HMAC on `/v1/internal/org-cache-purge`.
+- **First-Time-User UX & Bug Fixes**:
+  - Fixed Playground `Failover (503 -> backup)` and `Budget-Cap Downgrade` isolation using dedicated `routeKey: 'playground'` and `cust_playground_cap`, fixed `<pre>` horizontal overflow, and added `Revert route` + custom Shadow Rule builder on `/dashboard/savings`.
+  - Displayed `initialVirtualKey` on signup onboarding, added live Proxy Base URL to `/docs`, `/`, and `/dashboard/keys`, added Plan Comparison Matrix on `/pricing`, fixed `/dashboard` Total Saved breakdown math, added `Soft <= Hard` budget validation, debounced `/dashboard/logs` search, and fixed `/docs` clipboard copy feedback.
+- Verified `npm run typecheck`, `npm run lint`, `npm test` (27/27), and `npm run build` all pass cleanly.
+
+---
+
 ## Legal & Compliance Polish + Production Deployment — COMPLETE
 **Date:** 2026-12-08
 

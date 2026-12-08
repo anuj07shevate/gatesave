@@ -31,5 +31,9 @@ export async function GET(req: Request) {
 
   const { db } = getDb();
   const data = await getOrgLogs(db, session.org.id, { status, model, customerId, limit });
-  return NextResponse.json(data);
+  const sanitizedLogs = session.org.isDemo
+    ? data.logs.map((l) => ({ ...l, promptBody: null, responseBody: null }))
+    : data.logs;
+
+  return NextResponse.json({ logs: sanitizedLogs, loops: data.loops });
 }

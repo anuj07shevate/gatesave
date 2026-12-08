@@ -23,7 +23,11 @@ import {
   type AdapterStreamResult,
 } from './adapters/index.js';
 import { authenticateVirtualKey, resolveProviderApiKey } from './services/auth.js';
-import { evaluateCustomerBudget, recordCustomerSpend } from './services/budgets.js';
+import {
+  estimateRequestTokens,
+  evaluateCustomerBudget,
+  reconcileCustomerSpend,
+} from './services/budgets.js';
 import {
   buildExactCacheKey,
   createExactCache,
@@ -35,6 +39,8 @@ import { InMemoryRateLimiter } from './services/rateLimit.js';
 import { resolveFailoverTarget, resolveRoute } from './services/routing.js';
 import { ShadowEvaluator } from './services/shadow.js';
 import { AsyncTelemetry } from './services/telemetry.js';
+
+const MAX_BODY_BYTES = 1_048_576; // 1 MB
 
 export interface ProxyCompletionEvent {
   orgId: string;
@@ -63,9 +69,15 @@ export interface ProxyDeps {
 
 function sanitizeHeaderValue(raw: string | undefined, maxLen = 128): string | undefined {
   if (!raw) return undefined;
-  const trimmed = raw.trim();
-  if (!trimmed) return undefined;
-  return trimmed.slice(0, maxLen);
+  const cleaned = Array.from(raw)
+    .filter((ch) => {
+      const code = ch.charCodeAt(0);
+      return code >= 32 && code !== 127;
+    })
+    .join('')
+    .trim();
+  if (!cleaned) return undefined;
+  return cleaned.slice(0, maxLen);
 }
 
 function isRetryableError(err: unknown): boolean {
@@ -85,14 +97,16 @@ function buildSseHeaders(extra: Record<string, string>): Headers {
     Connection: 'keep-alive',
   });
   for (const [k, v] of Object.entries(extra)) {
-    headers.set(k, v);
+    const safe = sanitizeHeaderValue(v, 256);
+    if (safe !== undefined) headers.set(k, safe);
   }
   return headers;
 }
 
 function createCachedSseStream(cached: OpenAiChatCompletionResponse): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
-  const content = cached.choices[0]?.message.content ?? '';
+  const choiceMsg = cached.choices[0]?.message;
+  const content = choiceMsg?.content ?? '';
   const created = Math.floor(Date.now() / 1000);
   return new ReadableStream<Uint8Array>({
     start(controller) {
@@ -117,6 +131,15 @@ function createCachedSseStream(cached: OpenAiChatCompletionResponse): ReadableSt
       controller.close();
     },
   });
+}
+
+function getClientIp(reqHeaders: Headers): string {
+  const fwd = reqHeaders.get('x-forwarded-for');
+  if (fwd) {
+    const first = fwd.split(',')[0]?.trim();
+    if (first) return first.slice(0, 64);
+  }
+  return reqHeaders.get('x-real-ip')?.trim().slice(0, 64) || 'local';
 }
 
 export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
@@ -200,6 +223,21 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
     const requestId = `gsreq_${crypto.randomBytes(8).toString('hex')}`;
     const db = getActiveDb();
 
+    // 0. Pre-auth IP rate limit so unauthenticated floods don't hammer Turso
+    const clientIp = getClientIp(c.req.raw.headers);
+    const ipRl = rateLimiter.check(`ip:${clientIp}`, 300);
+    if (!ipRl.allowed) {
+      return c.json(
+        {
+          error: {
+            message: 'Too many requests from this IP address.',
+            type: 'rate_limit_error',
+          },
+        },
+        429,
+      );
+    }
+
     // 1. Virtual Key Authentication
     const authCtx = await authenticateVirtualKey(db, c.req.header('authorization'));
     if (!authCtx) {
@@ -234,10 +272,34 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
       );
     }
 
-    // 3. Parse & Validate OpenAI-compatible payload
+    // 3. Enforce max body size (1 MB) & parse + validate OpenAI-compatible payload
+    const contentLengthHeader = c.req.header('content-length');
+    if (contentLengthHeader && Number(contentLengthHeader) > MAX_BODY_BYTES) {
+      return c.json(
+        { error: { message: 'Request body exceeds 1 MB limit.', type: 'invalid_request_error' } },
+        413,
+      );
+    }
+
+    let rawText: string;
+    try {
+      rawText = await c.req.text();
+    } catch {
+      return c.json(
+        { error: { message: 'Unable to read request body.', type: 'invalid_request_error' } },
+        400,
+      );
+    }
+    if (Buffer.byteLength(rawText, 'utf8') > MAX_BODY_BYTES) {
+      return c.json(
+        { error: { message: 'Request body exceeds 1 MB limit.', type: 'invalid_request_error' } },
+        413,
+      );
+    }
+
     let rawBody: unknown;
     try {
-      rawBody = await c.req.json();
+      rawBody = JSON.parse(rawText);
     } catch {
       return c.json(
         { error: { message: 'Request body must be valid JSON.', type: 'invalid_request_error' } },
@@ -259,15 +321,27 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
     }
 
     const request = parsedResult.data;
+    if (org.isDemo && request.gatesave?.mock_latency_ms !== undefined) {
+      request.gatesave.mock_latency_ms = Math.min(request.gatesave.mock_latency_ms, 2000);
+    }
+
     const customerId = sanitizeHeaderValue(c.req.header('x-customer-id'));
     const sessionId = sanitizeHeaderValue(c.req.header('x-session-id'));
     const headerRoute = sanitizeHeaderValue(c.req.header('x-gatesave-route'));
-    const routeKeyInput = headerRoute ?? request.gatesave?.route_key;
-    const storeBodies = org.storeBodies;
+    const routeKeyInput = sanitizeHeaderValue(headerRoute ?? request.gatesave?.route_key, 80);
+    const storeBodies = !org.isDemo && org.storeBodies;
     const serializedPrompt = storeBodies ? JSON.stringify(request.messages) : null;
 
     // 4. Loop Circuit Breaker (if x-session-id provided)
     let requestHash: string | null = null;
+    let reservedLoopMicroUsd = 0;
+    const tokenEst = estimateRequestTokens(request);
+    const estRequestedCost = calculateCostMicroUsd(
+      request.model,
+      tokenEst.promptTokens,
+      tokenEst.completionTokens,
+    );
+
     if (sessionId) {
       const loopCheck = loopBreaker.checkAndTrack({
         orgId: org.id,
@@ -276,15 +350,16 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
         maxRepeats: org.loopMaxRepeats,
         windowSeconds: org.loopWindowSeconds,
         sessionCapMicroUsd: org.loopSessionCapMicroUsd,
+        estimatedSpendMicroUsd: estRequestedCost,
       });
       requestHash = loopCheck.requestHash;
 
       if (loopCheck.halted) {
-        const promptText = request.messages.map((m) => extractTextContent(m.content)).join('\n');
+        const cappedCompletionEst = Math.min(request.max_tokens ?? 256, 1024);
         const estSaved = calculateCostMicroUsd(
           request.model,
-          estimateTokensFromText(promptText),
-          request.max_tokens ?? 256,
+          tokenEst.promptTokens,
+          cappedCompletionEst,
         );
 
         telemetry.logLoopEvent(db, {
@@ -339,7 +414,14 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
           429,
         );
       }
+      reservedLoopMicroUsd = loopCheck.reservedSpendMicroUsd;
     }
+
+    const refundReservations = async () => {
+      if (sessionId && reservedLoopMicroUsd > 0) {
+        loopBreaker.reconcileSpend(org.id, sessionId, reservedLoopMicroUsd, 0);
+      }
+    };
 
     // 5. Route Resolution
     const resolvedRoute = await resolveRoute({
@@ -353,7 +435,7 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
     let actualProvider = resolvedRoute.provider;
     let downgraded = false;
 
-    // 6. Per-Customer Budget Evaluation & Auto-Downgrade
+    // 6. Per-Customer Budget Evaluation & Atomic Reservation
     const budgetEval = await evaluateCustomerBudget({
       db,
       org,
@@ -363,6 +445,7 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
     });
 
     if (budgetEval.action === 'block') {
+      await refundReservations();
       telemetry.logRequest(db, {
         orgId: org.id,
         virtualKeyId: virtualKey.id,
@@ -409,7 +492,18 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
       downgraded = true;
     }
 
-    const activeBudgetId = budgetEval.budget?.id ?? null;
+    const activeBudget = budgetEval.budget;
+    const activeBudgetId = activeBudget?.id ?? null;
+    const reservedBudgetMicroUsd = budgetEval.reservedMicroUsd;
+
+    const refundAll = () => {
+      if (sessionId && reservedLoopMicroUsd > 0) {
+        loopBreaker.reconcileSpend(org.id, sessionId, reservedLoopMicroUsd, 0);
+      }
+      if (activeBudgetId && reservedBudgetMicroUsd > 0) {
+        telemetry.track(reconcileCustomerSpend(db, activeBudgetId, reservedBudgetMicroUsd, 0));
+      }
+    };
 
     // 7. Exact Cache Lookup
     const cacheAllowed = shouldUseExactCache(request);
@@ -418,6 +512,9 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
     if (cacheKey) {
       const cached = await cache.get(cacheKey);
       if (cached) {
+        // Cache hits cost $0 — refund pre-flight reservations
+        refundAll();
+
         const latencyMs = Date.now() - startedAt;
         const origCost = calculateCostMicroUsd(
           request.model,
@@ -459,7 +556,7 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
         };
         if (downgraded) {
           resHeaders['x-gatesave-downgraded'] = 'true';
-          resHeaders['x-gatesave-original-model'] = request.model;
+          resHeaders['x-gatesave-original-model'] = sanitizeHeaderValue(request.model) ?? '';
         }
 
         if (request.stream) {
@@ -480,6 +577,7 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
       keyRing,
     });
     if (!primaryKeyResult.ok) {
+      refundAll();
       telemetry.logRequest(db, {
         orgId: org.id,
         virtualKeyId: virtualKey.id,
@@ -521,6 +619,22 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
     } | null> => {
       const target = resolveFailoverTarget(org, actualModel);
       if (!target) return null;
+
+      // Ensure failover model cannot blow past hard budget cap if one exists
+      if (activeBudget) {
+        const failoverEst = calculateCostMicroUsd(
+          target.model,
+          tokenEst.promptTokens,
+          tokenEst.completionTokens,
+        );
+        const currentProjected =
+          activeBudget.currentMonthSpendMicroUsd +
+          Math.max(0, failoverEst - reservedBudgetMicroUsd);
+        if (currentProjected > activeBudget.hardLimitMicroUsd) {
+          return null;
+        }
+      }
+
       const keyRes = await resolveProviderApiKey({
         db,
         org,
@@ -537,6 +651,10 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
       let finalProvider = actualProvider;
       let finalModel = actualModel;
       let failoverUsed = false;
+      const upstreamAbort = new AbortController();
+
+      const onClientAbort = () => upstreamAbort.abort();
+      c.req.raw.signal?.addEventListener('abort', onClientAbort, { once: true });
 
       try {
         streamResult = await adapters[actualProvider].stream({
@@ -544,6 +662,7 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
           model: actualModel,
           apiKey: primaryKeyResult.apiKey,
           attemptIndex: 0,
+          signal: upstreamAbort.signal,
         });
       } catch (primaryErr) {
         if (isRetryableError(primaryErr)) {
@@ -555,11 +674,13 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
                 model: backup.model,
                 apiKey: backup.apiKey,
                 attemptIndex: 1,
+                signal: upstreamAbort.signal,
               });
               finalProvider = backup.provider;
               finalModel = backup.model;
               failoverUsed = true;
             } catch (backupErr) {
+              refundAll();
               const status = backupErr instanceof ProviderHttpError ? backupErr.status : 502;
               const msg = backupErr instanceof Error ? backupErr.message : 'Failover upstream failed';
               telemetry.logRequest(db, {
@@ -595,6 +716,7 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
               );
             }
           } else {
+            refundAll();
             const status = primaryErr instanceof ProviderHttpError ? primaryErr.status : 502;
             const msg = primaryErr instanceof Error ? primaryErr.message : 'Upstream stream error';
             telemetry.logRequest(db, {
@@ -630,11 +752,39 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
             );
           }
         } else {
+          refundAll();
           const status = primaryErr instanceof ProviderHttpError ? primaryErr.status : 500;
           const msg = primaryErr instanceof Error ? primaryErr.message : 'Upstream stream error';
+          telemetry.logRequest(db, {
+            orgId: org.id,
+            virtualKeyId: virtualKey.id,
+            customerId: customerId ?? null,
+            sessionId: sessionId ?? null,
+            routeKey: resolvedRoute.routeKey,
+            requestedModel: request.model,
+            actualModel,
+            provider: actualProvider,
+            statusCode: status,
+            status: 'error',
+            latencyMs: Date.now() - startedAt,
+            promptTokens: 0,
+            completionTokens: 0,
+            costMicroUsd: 0,
+            originalCostMicroUsd: 0,
+            savedMicroUsd: 0,
+            costEstimated: false,
+            cacheHit: false,
+            downgraded,
+            failoverUsed: false,
+            streamed: true,
+            errorMessage: msg,
+            requestHash,
+            promptBody: serializedPrompt,
+            responseBody: null,
+          });
           return c.json(
             { error: { message: msg, type: 'upstream_error' } },
-            (status >= 400 && status < 600 ? status : 500) as 400 | 500 | 502,
+            (status >= 400 && status < 600 ? status : 500) as 400 | 401 | 403 | 500 | 502,
           );
         }
       }
@@ -646,7 +796,7 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
       };
       if (downgraded) {
         resHeaders['x-gatesave-downgraded'] = 'true';
-        resHeaders['x-gatesave-original-model'] = request.model;
+        resHeaders['x-gatesave-original-model'] = sanitizeHeaderValue(request.model) ?? '';
       }
       if (failoverUsed) {
         resHeaders['x-gatesave-failover'] = 'true';
@@ -654,33 +804,52 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
 
       const encoder = new TextEncoder();
       const promptText = request.messages.map((m) => extractTextContent(m.content)).join('\n');
+      let streamClosed = false;
 
       const bodyStream = new ReadableStream<Uint8Array>({
+        cancel() {
+          streamClosed = true;
+          upstreamAbort.abort();
+        },
         async start(controller) {
           let accumulatedText = '';
+          let sawToolCalls = false;
           let reportedPromptTokens: number | null = null;
           let reportedCompletionTokens: number | null = null;
           let streamFailed = false;
           let streamErrorMsg: string | null = null;
 
+          const safeEnqueue = (data: string) => {
+            if (streamClosed) return;
+            try {
+              controller.enqueue(encoder.encode(data));
+            } catch {
+              streamClosed = true;
+            }
+          };
+
           const processChunk = (chunk: OpenAiStreamChunk) => {
-            const deltaContent = chunk.choices[0]?.delta?.content;
-            if (typeof deltaContent === 'string') {
-              accumulatedText += deltaContent;
+            const delta = chunk.choices[0]?.delta;
+            if (typeof delta?.content === 'string') {
+              accumulatedText += delta.content;
+            }
+            if (delta?.tool_calls && delta.tool_calls.length > 0) {
+              sawToolCalls = true;
             }
             if (chunk.usage) {
               reportedPromptTokens = chunk.usage.prompt_tokens;
               reportedCompletionTokens = chunk.usage.completion_tokens;
             }
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`));
+            safeEnqueue(`data: ${JSON.stringify(chunk)}\n\n`);
           };
 
           try {
             processChunk(streamResult.firstChunk);
             for await (const chunk of streamResult.stream) {
+              if (streamClosed) break;
               processChunk(chunk);
             }
-            controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+            safeEnqueue('data: [DONE]\n\n');
           } catch (midStreamErr) {
             streamFailed = true;
             streamErrorMsg =
@@ -693,10 +862,18 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
                 type: 'upstream_stream_error',
               },
             };
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify(errorEvent)}\n\n`));
-            controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+            safeEnqueue(`data: ${JSON.stringify(errorEvent)}\n\n`);
+            safeEnqueue('data: [DONE]\n\n');
           } finally {
-            controller.close();
+            c.req.raw.signal?.removeEventListener('abort', onClientAbort);
+            if (!streamClosed) {
+              streamClosed = true;
+              try {
+                controller.close();
+              } catch {
+                // Controller already closed
+              }
+            }
           }
 
           const latencyMs = Date.now() - startedAt;
@@ -715,7 +892,7 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
           );
           const savedMicroUsd = Math.max(0, originalCostMicroUsd - costMicroUsd);
 
-          if (!streamFailed && cacheKey) {
+          if (!streamFailed && !failoverUsed && !sawToolCalls && cacheKey) {
             const syntheticCached: OpenAiChatCompletionResponse = {
               id: streamResult.firstChunk.id,
               object: 'chat.completion',
@@ -738,10 +915,12 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
           }
 
           if (activeBudgetId) {
-            telemetry.track(recordCustomerSpend(db, activeBudgetId, costMicroUsd, downgraded));
+            telemetry.track(
+              reconcileCustomerSpend(db, activeBudgetId, reservedBudgetMicroUsd, costMicroUsd),
+            );
           }
           if (sessionId) {
-            loopBreaker.recordSpend(org.id, sessionId, costMicroUsd);
+            loopBreaker.reconcileSpend(org.id, sessionId, reservedLoopMicroUsd, costMicroUsd);
           }
 
           const status: RequestStatus = streamFailed
@@ -831,6 +1010,7 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
             finalModel = backup.model;
             failoverUsed = true;
           } catch (backupErr) {
+            refundAll();
             const status = backupErr instanceof ProviderHttpError ? backupErr.status : 502;
             const msg = backupErr instanceof Error ? backupErr.message : 'Failover upstream failed';
             telemetry.logRequest(db, {
@@ -866,6 +1046,7 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
             );
           }
         } else {
+          refundAll();
           const status = primaryErr instanceof ProviderHttpError ? primaryErr.status : 502;
           const msg = primaryErr instanceof Error ? primaryErr.message : 'Upstream error';
           telemetry.logRequest(db, {
@@ -901,18 +1082,51 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
           );
         }
       } else {
+        refundAll();
         const status = primaryErr instanceof ProviderHttpError ? primaryErr.status : 500;
         const msg = primaryErr instanceof Error ? primaryErr.message : 'Upstream error';
+        telemetry.logRequest(db, {
+          orgId: org.id,
+          virtualKeyId: virtualKey.id,
+          customerId: customerId ?? null,
+          sessionId: sessionId ?? null,
+          routeKey: resolvedRoute.routeKey,
+          requestedModel: request.model,
+          actualModel,
+          provider: actualProvider,
+          statusCode: status,
+          status: 'error',
+          latencyMs: Date.now() - startedAt,
+          promptTokens: 0,
+          completionTokens: 0,
+          costMicroUsd: 0,
+          originalCostMicroUsd: 0,
+          savedMicroUsd: 0,
+          costEstimated: false,
+          cacheHit: false,
+          downgraded,
+          failoverUsed: false,
+          streamed: false,
+          errorMessage: msg,
+          requestHash,
+          promptBody: serializedPrompt,
+          responseBody: null,
+        });
         return c.json(
           { error: { message: msg, type: 'upstream_error' } },
-          (status >= 400 && status < 600 ? status : 500) as 400 | 500 | 502,
+          (status >= 400 && status < 600 ? status : 500) as 400 | 401 | 403 | 500 | 502,
         );
       }
     }
 
     const latencyMs = Date.now() - startedAt;
-    const promptTokens = completion.usage?.prompt_tokens ?? 0;
-    const completionTokens = completion.usage?.completion_tokens ?? 0;
+    const hasUsage =
+      typeof completion.usage?.prompt_tokens === 'number' &&
+      typeof completion.usage?.completion_tokens === 'number';
+    const promptTokens = hasUsage ? completion.usage.prompt_tokens : tokenEst.promptTokens;
+    const completionTokens = hasUsage
+      ? completion.usage.completion_tokens
+      : estimateTokensFromText(completion.choices[0]?.message.content ?? '');
     const costMicroUsd = calculateCostMicroUsd(finalModel, promptTokens, completionTokens);
     const originalCostMicroUsd = calculateCostMicroUsd(
       request.model,
@@ -921,14 +1135,17 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
     );
     const savedMicroUsd = Math.max(0, originalCostMicroUsd - costMicroUsd);
 
-    if (cacheKey) {
+    const hasToolCalls = Boolean(completion.choices[0]?.message.tool_calls?.length);
+    if (cacheKey && !failoverUsed && !hasToolCalls) {
       telemetry.track(cache.set(cacheKey, completion));
     }
     if (activeBudgetId) {
-      telemetry.track(recordCustomerSpend(db, activeBudgetId, costMicroUsd, downgraded));
+      telemetry.track(
+        reconcileCustomerSpend(db, activeBudgetId, reservedBudgetMicroUsd, costMicroUsd),
+      );
     }
     if (sessionId) {
-      loopBreaker.recordSpend(org.id, sessionId, costMicroUsd);
+      loopBreaker.reconcileSpend(org.id, sessionId, reservedLoopMicroUsd, costMicroUsd);
     }
 
     const status: RequestStatus = downgraded ? 'downgraded' : failoverUsed ? 'failover' : 'ok';
@@ -950,7 +1167,7 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
       costMicroUsd,
       originalCostMicroUsd,
       savedMicroUsd,
-      costEstimated: false,
+      costEstimated: !hasUsage,
       cacheHit: false,
       downgraded,
       failoverUsed,
@@ -998,7 +1215,7 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
     };
     if (downgraded) {
       resHeaders['x-gatesave-downgraded'] = 'true';
-      resHeaders['x-gatesave-original-model'] = request.model;
+      resHeaders['x-gatesave-original-model'] = sanitizeHeaderValue(request.model) ?? '';
     }
     if (failoverUsed) {
       resHeaders['x-gatesave-failover'] = 'true';
@@ -1008,22 +1225,28 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
   });
 
   app.post('/v1/internal/org-cache-purge', async (c) => {
-    let body: { orgId?: unknown };
+    let body: { orgId?: unknown; timestamp?: unknown };
     try {
-      body = (await c.req.json()) as { orgId?: unknown };
+      body = (await c.req.json()) as { orgId?: unknown; timestamp?: unknown };
     } catch {
       return c.json({ error: 'Invalid JSON' }, 400);
     }
 
     const orgId = typeof body.orgId === 'string' ? body.orgId.trim() : '';
+    const ts = typeof body.timestamp === 'number' ? body.timestamp : Number(body.timestamp);
     const sig = c.req.header('x-gatesave-internal-auth')?.trim() ?? '';
-    if (!orgId || !sig) {
+    if (!orgId || !sig || !Number.isFinite(ts)) {
       return c.json({ error: 'Unauthorized' }, 401);
+    }
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (Math.abs(nowSec - ts) > 60) {
+      return c.json({ error: 'Expired internal auth token' }, 401);
     }
 
     const expected = crypto
       .createHmac('sha256', env.ENCRYPTION_KEY)
-      .update(`purge:${orgId}`)
+      .update(`purge:${orgId}:${ts}`)
       .digest('hex');
     const sigBuf = Buffer.from(sig, 'utf8');
     const expBuf = Buffer.from(expected, 'utf8');

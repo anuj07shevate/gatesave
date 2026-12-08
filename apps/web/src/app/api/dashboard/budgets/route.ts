@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server';
-import { getDb } from '@gatesave/db';
+import { and, eq } from 'drizzle-orm';
+import { customerBudgets, getDb } from '@gatesave/db';
 import { upsertCustomerBudgetSchema } from '@gatesave/shared';
+import { forbidDemoOrg, requireOwnerOrAdmin } from '@/lib/authz';
+import { verifySameOriginCsrf } from '@/lib/csrf';
 import { getCustomerBudgets, upsertCustomerBudget } from '@/lib/dashboard-data';
 import { getAuthSession } from '@/lib/session';
 
@@ -15,10 +18,20 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  if (!verifySameOriginCsrf(req)) {
+    return NextResponse.json({ error: 'Invalid CSRF or cross-origin request' }, { status: 403 });
+  }
+
   const session = await getAuthSession();
   if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
+
+  const demoGuard = forbidDemoOrg(session, 'Modifying customer budgets');
+  if (demoGuard) return demoGuard;
+
+  const roleGuard = requireOwnerOrAdmin(session);
+  if (roleGuard) return roleGuard;
 
   let body: unknown;
   try {
@@ -38,4 +51,32 @@ export async function POST(req: Request) {
   const { db } = getDb();
   const id = await upsertCustomerBudget(db, session.org.id, parsed.data);
   return NextResponse.json({ ok: true, id }, { status: 201 });
+}
+
+export async function DELETE(req: Request) {
+  if (!verifySameOriginCsrf(req)) {
+    return NextResponse.json({ error: 'Invalid CSRF or cross-origin request' }, { status: 403 });
+  }
+
+  const session = await getAuthSession();
+  if (!session) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const demoGuard = forbidDemoOrg(session, 'Deleting customer budgets');
+  if (demoGuard) return demoGuard;
+
+  const roleGuard = requireOwnerOrAdmin(session);
+  if (roleGuard) return roleGuard;
+
+  const id = new URL(req.url).searchParams.get('id');
+  if (!id) {
+    return NextResponse.json({ error: 'Missing budget id' }, { status: 400 });
+  }
+
+  const { db } = getDb();
+  await db
+    .delete(customerBudgets)
+    .where(and(eq(customerBudgets.id, id), eq(customerBudgets.orgId, session.org.id)));
+  return NextResponse.json({ ok: true });
 }

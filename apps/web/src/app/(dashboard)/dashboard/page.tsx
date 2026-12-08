@@ -17,6 +17,7 @@ interface OverviewPayload {
   savedTotalMicroUsd: number;
   savedCacheMicroUsd: number;
   savedDowngradeMicroUsd: number;
+  savedLoopMicroUsd: number;
   avgLatencyMs: number;
   cacheHits: number;
   downgradedCount: number;
@@ -131,7 +132,7 @@ export default function DashboardOverviewPage() {
               delta={`${cacheRatePct}% cached`}
               deltaTone="success"
               deltaDirection="up"
-              hint={`Cache ${formatMicroUsd(data.savedCacheMicroUsd)} + Downgrades ${formatMicroUsd(data.savedDowngradeMicroUsd)}`}
+              hint={`Cache ${formatMicroUsd(data.savedCacheMicroUsd)} · Downgrades ${formatMicroUsd(data.savedDowngradeMicroUsd)} · Loops ${formatMicroUsd(data.savedLoopMicroUsd)}`}
             />
             <StatCard
               label="Avg Latency"

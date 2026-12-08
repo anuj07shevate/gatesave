@@ -91,7 +91,11 @@ export async function clearSessionCookies(): Promise<void> {
 
 export async function setPlaygroundKeyCookie(rawVirtualKey: string): Promise<void> {
   const env = getWebEnv();
-  const ring = buildKeyRing(env.ENCRYPTION_KEY, env.ENCRYPTION_KEY_VERSION);
+  const ring = buildKeyRing(
+    env.ENCRYPTION_KEY,
+    env.ENCRYPTION_KEY_VERSION,
+    env.ENCRYPTION_PREVIOUS_KEYS,
+  );
   const encrypted = encryptSecret(rawVirtualKey, ring);
   const cookieStore = await cookies();
   cookieStore.set(PLAYGROUND_KEY_COOKIE_NAME, encrypted, {
@@ -109,7 +113,11 @@ export async function getPlaygroundKeyCookie(): Promise<string | null> {
   const raw = cookieStore.get(PLAYGROUND_KEY_COOKIE_NAME)?.value;
   if (!raw) return null;
   try {
-    const ring = buildKeyRing(env.ENCRYPTION_KEY, env.ENCRYPTION_KEY_VERSION);
+    const ring = buildKeyRing(
+      env.ENCRYPTION_KEY,
+      env.ENCRYPTION_KEY_VERSION,
+      env.ENCRYPTION_PREVIOUS_KEYS,
+    );
     return decryptSecret(raw, ring);
   } catch {
     return null;

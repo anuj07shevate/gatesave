@@ -1,10 +1,28 @@
 import { NextResponse } from 'next/server';
 import { eq } from 'drizzle-orm';
-import { getDb, users, verifyPassword } from '@gatesave/db';
+import { getDb, users, verifyPasswordAsync } from '@gatesave/db';
 import { loginSchema } from '@gatesave/shared';
+import { checkAuthRateLimit, getRequestIp } from '@/lib/authz';
+import { verifyOptionalSameOrigin } from '@/lib/csrf';
 import { setSessionCookie } from '@/lib/session';
 
+// Precomputed dummy scrypt hash so unknown emails execute constant-time work
+const DUMMY_SCRYPT_HASH =
+  'scrypt$0123456789abcdef0123456789abcdef$' + '0'.repeat(128);
+
 export async function POST(req: Request) {
+  if (!verifyOptionalSameOrigin(req)) {
+    return NextResponse.json({ error: 'Cross-origin request rejected' }, { status: 403 });
+  }
+
+  const ip = getRequestIp(req);
+  if (!checkAuthRateLimit(`login:${ip}`, 15)) {
+    return NextResponse.json(
+      { error: 'Too many login attempts. Please wait a minute and try again.' },
+      { status: 429 },
+    );
+  }
+
   let body: unknown;
   try {
     body = await req.json();
@@ -28,7 +46,11 @@ export async function POST(req: Request) {
     .limit(1);
 
   const user = rows[0];
-  if (!user || !verifyPassword(parsed.data.password, user.passwordHash)) {
+  const valid = await verifyPasswordAsync(
+    parsed.data.password,
+    user ? user.passwordHash : DUMMY_SCRYPT_HASH,
+  );
+  if (!user || !valid) {
     return NextResponse.json({ error: 'Invalid email or password' }, { status: 401 });
   }
 

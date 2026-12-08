@@ -50,36 +50,48 @@ export default function RequestLogsPage() {
   const [customerFilter, setCustomerFilter] = useState('');
   const [selected, setSelected] = useState<RequestLogRow | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const params = new URLSearchParams();
-      if (statusFilter !== 'all') params.set('status', statusFilter);
-      if (modelFilter.trim()) params.set('model', modelFilter.trim());
-      if (customerFilter.trim()) params.set('customerId', customerFilter.trim());
-      const res = await fetch(`/api/dashboard/logs?${params.toString()}`, {
-        cache: 'no-store',
-      });
-      if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new Error(body.error ?? `HTTP ${res.status}`);
+  const load = useCallback(
+    async (signal?: AbortSignal) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const params = new URLSearchParams();
+        if (statusFilter !== 'all') params.set('status', statusFilter);
+        if (modelFilter.trim()) params.set('model', modelFilter.trim());
+        if (customerFilter.trim()) params.set('customerId', customerFilter.trim());
+        const res = await fetch(`/api/dashboard/logs?${params.toString()}`, {
+          cache: 'no-store',
+          signal,
+        });
+        if (!res.ok) {
+          const body = (await res.json().catch(() => ({}))) as { error?: string };
+          throw new Error(body.error ?? `HTTP ${res.status}`);
+        }
+        const json = (await res.json()) as LogsPayload;
+        setLogs(json.logs);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        setError(err instanceof Error ? err.message : 'Failed to load request logs');
+      } finally {
+        setLoading(false);
       }
-      const json = (await res.json()) as LogsPayload;
-      setLogs(json.logs);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load request logs');
-    } finally {
-      setLoading(false);
-    }
-  }, [statusFilter, modelFilter, customerFilter]);
+    },
+    [statusFilter, modelFilter, customerFilter],
+  );
 
   useEffect(() => {
-    void load();
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      void load(controller.signal);
+    }, 200);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [load]);
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-text-primary">
@@ -118,7 +130,7 @@ export default function RequestLogsPage() {
           onChange={(e) => setModelFilter(e.target.value)}
           placeholder="Filter by model (e.g. mock-mini)"
           aria-label="Filter by model"
-          className="h-9 min-w-[200px] flex-1 rounded-lg border border-border-subtle bg-bg-base px-3 font-mono text-xs text-text-primary placeholder:text-text-faint focus:border-accent focus:outline-none"
+          className="h-9 min-w-[200px] flex-1 rounded-lg border border-border-subtle bg-bg-base px-3 font-mono text-xs text-text-primary placeholder:text-text-muted/60 focus:border-accent focus:outline-none"
         />
 
         <input
@@ -127,13 +139,13 @@ export default function RequestLogsPage() {
           onChange={(e) => setCustomerFilter(e.target.value)}
           placeholder="Filter by x-customer-id"
           aria-label="Filter by customer ID"
-          className="h-9 min-w-[180px] flex-1 rounded-lg border border-border-subtle bg-bg-base px-3 font-mono text-xs text-text-primary placeholder:text-text-faint focus:border-accent focus:outline-none"
+          className="h-9 min-w-[180px] flex-1 rounded-lg border border-border-subtle bg-bg-base px-3 font-mono text-xs text-text-primary placeholder:text-text-muted/60 focus:border-accent focus:outline-none"
         />
       </div>
 
       {loading && <SkeletonBlock className="h-72" />}
 
-      {!loading && error && <ErrorState message={error} onRetry={load} />}
+      {!loading && error && <ErrorState message={error} onRetry={() => void load()} />}
 
       {!loading && !error && logs.length === 0 && (
         <EmptyState
@@ -154,7 +166,7 @@ export default function RequestLogsPage() {
               header: 'Time',
               render: (r) => (
                 <span className="font-mono text-xs text-text-muted tabular-nums">
-                  {new Date(r.createdAt).toLocaleString()}
+                  {new Date(r.createdAt).toLocaleTimeString()}
                 </span>
               ),
             },
@@ -262,7 +274,7 @@ export default function RequestLogsPage() {
               <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
                 Structured Metadata JSON
               </div>
-              <pre className="overflow-x-auto rounded-lg border border-border-subtle bg-bg-base p-3.5 font-mono text-[11px] leading-relaxed text-text-primary">
+              <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-lg border border-border-subtle bg-bg-base p-3.5 font-mono text-[11px] leading-relaxed text-text-primary">
                 {JSON.stringify(
                   {
                     id: selected.id,
@@ -288,6 +300,31 @@ export default function RequestLogsPage() {
                 )}
               </pre>
             </div>
+
+            {(selected.promptBody || selected.responseBody) && (
+              <div className="space-y-3">
+                {selected.promptBody && (
+                  <div>
+                    <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                      Stored Prompt (Opt-In)
+                    </div>
+                    <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-lg border border-border-subtle bg-bg-base p-3 font-mono text-[11px] text-text-primary">
+                      {selected.promptBody}
+                    </pre>
+                  </div>
+                )}
+                {selected.responseBody && (
+                  <div>
+                    <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-text-muted">
+                      Stored Response (Opt-In)
+                    </div>
+                    <pre className="overflow-x-auto whitespace-pre-wrap break-words rounded-lg border border-border-subtle bg-bg-base p-3 font-mono text-[11px] text-text-primary">
+                      {selected.responseBody}
+                    </pre>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
       </Drawer>

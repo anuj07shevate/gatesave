@@ -37,7 +37,6 @@ export async function resolveRoute(params: {
   const exactRule =
     rules.find((r) => r.routeKey === effectiveRouteKey) ??
     rules.find((r) => r.routeKey === 'default') ??
-    rules[0] ??
     null;
 
   if (exactRule) {

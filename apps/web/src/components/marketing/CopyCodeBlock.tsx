@@ -4,6 +4,26 @@ import { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 
+async function copyTextSafe(text: string): Promise<void> {
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch {
+      // Fallback below
+    }
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.opacity = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  document.execCommand('copy');
+  document.body.removeChild(ta);
+}
+
 export function CopyCodeBlock({
   title,
   code,
@@ -16,7 +36,7 @@ export function CopyCodeBlock({
   const [copied, setCopied] = useState(false);
 
   return (
-    <div className="gs-card-surface overflow-hidden rounded-xl">
+    <div className="gs-card-surface min-w-0 overflow-hidden rounded-xl">
       <div className="flex items-center justify-between gap-2 border-b border-border-subtle bg-bg-raised/40 px-4 py-2.5">
         <div className="flex min-w-0 items-center gap-2">
           <span className="truncate font-mono text-xs font-medium text-text-primary">{title}</span>
@@ -31,12 +51,12 @@ export function CopyCodeBlock({
           variant="ghost"
           size="sm"
           onClick={() => {
-            void navigator.clipboard.writeText(code);
+            void copyTextSafe(code);
             setCopied(true);
             setTimeout(() => setCopied(false), 1800);
           }}
           aria-label={`Copy ${title} snippet`}
-          className="h-7 px-2.5 text-[11px]"
+          className="h-7 shrink-0 px-2.5 text-[11px]"
         >
           {copied ? (
             <Check className="h-3.5 w-3.5 text-accent" strokeWidth={1.75} />

@@ -22,6 +22,7 @@ import {
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { getWebEnv } from '@/env';
 import { getOverviewMetrics } from '@/lib/dashboard-data';
 
 export const dynamic = 'force-dynamic';
@@ -146,6 +147,8 @@ export default async function LandingPage({
   searchParams?: Promise<{ notice?: string }>;
 }) {
   const preview = await loadDemoPreview();
+  const proxyBaseUrl = `${getWebEnv().PROXY_URL.replace(/\/+$/, '')}/v1`;
+  const afterCode = AFTER_CODE.replace('https://proxy.your-gatesave.com/v1', proxyBaseUrl);
   const resolvedSearchParams = searchParams ? await searchParams : undefined;
   const orgDeletedNotice = resolvedSearchParams?.notice === 'org-deleted';
 
@@ -235,7 +238,7 @@ export default async function LandingPage({
           </div>
           <div className="grid gap-4 lg:grid-cols-2">
             <CopyCodeBlock title="Before — Direct SDK" code={BEFORE_CODE} />
-            <CopyCodeBlock title="After — GateSave" badge="1-line swap" code={AFTER_CODE} />
+            <CopyCodeBlock title="After — GateSave" badge="1-line swap" code={afterCode} />
           </div>
         </section>
 

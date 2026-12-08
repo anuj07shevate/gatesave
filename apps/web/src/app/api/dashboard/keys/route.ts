@@ -8,6 +8,8 @@ import {
 } from '@gatesave/shared';
 import { z } from 'zod';
 import { getWebEnv } from '@/env';
+import { forbidDemoOrg, requireOwnerOrAdmin } from '@/lib/authz';
+import { verifySameOriginCsrf } from '@/lib/csrf';
 import {
   createOrgVirtualKey,
   getKeysAndSettings,
@@ -26,16 +28,30 @@ export async function GET() {
   if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
+  const env = getWebEnv();
   const { db } = getDb();
   const data = await getKeysAndSettings(db, session.org.id);
-  return NextResponse.json(data);
+  return NextResponse.json({
+    ...data,
+    proxyBaseUrl: `${env.PROXY_URL.replace(/\/+$/, '')}/v1`,
+  });
 }
 
 export async function POST(req: Request) {
+  if (!verifySameOriginCsrf(req)) {
+    return NextResponse.json({ error: 'Invalid CSRF or cross-origin request' }, { status: 403 });
+  }
+
   const session = await getAuthSession();
   if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
+
+  const demoGuard = forbidDemoOrg(session, 'Creating virtual or provider keys');
+  if (demoGuard) return demoGuard;
+
+  const roleGuard = requireOwnerOrAdmin(session);
+  if (roleGuard) return roleGuard;
 
   let body: unknown;
   try {
@@ -64,7 +80,11 @@ export async function POST(req: Request) {
   }
 
   const env = getWebEnv();
-  const ring = buildKeyRing(env.ENCRYPTION_KEY, env.ENCRYPTION_KEY_VERSION);
+  const ring = buildKeyRing(
+    env.ENCRYPTION_KEY,
+    env.ENCRYPTION_KEY_VERSION,
+    env.ENCRYPTION_PREVIOUS_KEYS,
+  );
   const res = await upsertOrgProviderKey(
     db,
     session.org.id,
@@ -82,10 +102,20 @@ export async function POST(req: Request) {
 }
 
 export async function PATCH(req: Request) {
+  if (!verifySameOriginCsrf(req)) {
+    return NextResponse.json({ error: 'Invalid CSRF or cross-origin request' }, { status: 403 });
+  }
+
   const session = await getAuthSession();
   if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
+
+  const demoGuard = forbidDemoOrg(session, 'Modifying organization privacy or guardrail settings');
+  if (demoGuard) return demoGuard;
+
+  const roleGuard = requireOwnerOrAdmin(session);
+  if (roleGuard) return roleGuard;
 
   let body: unknown;
   try {
@@ -125,10 +155,20 @@ export async function PATCH(req: Request) {
 }
 
 export async function DELETE(req: Request) {
+  if (!verifySameOriginCsrf(req)) {
+    return NextResponse.json({ error: 'Invalid CSRF or cross-origin request' }, { status: 403 });
+  }
+
   const session = await getAuthSession();
   if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
+
+  const demoGuard = forbidDemoOrg(session, 'Revoking or deleting keys');
+  if (demoGuard) return demoGuard;
+
+  const roleGuard = requireOwnerOrAdmin(session);
+  if (roleGuard) return roleGuard;
 
   const url = new URL(req.url);
   const kind = url.searchParams.get('kind') ?? 'virtual_key';
@@ -139,9 +179,12 @@ export async function DELETE(req: Request) {
 
   const { db } = getDb();
   if (kind === 'provider_key') {
-    await db
+    const del = await db
       .delete(providerKeys)
       .where(and(eq(providerKeys.id, id), eq(providerKeys.orgId, session.org.id)));
+    if ((del.rowsAffected ?? 0) === 0) {
+      return NextResponse.json({ error: 'Provider key not found' }, { status: 404 });
+    }
     return NextResponse.json({ ok: true });
   }
 

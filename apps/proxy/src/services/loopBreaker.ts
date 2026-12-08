@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { LRUCache } from 'lru-cache';
 import type { ChatCompletionRequest } from '@gatesave/shared';
 import { extractTextContent } from '../adapters/types.js';
 
@@ -9,6 +10,7 @@ export interface LoopCheckInput {
   maxRepeats: number;
   windowSeconds: number;
   sessionCapMicroUsd: number;
+  estimatedSpendMicroUsd?: number;
   nowMs?: number;
 }
 
@@ -18,6 +20,7 @@ export type LoopCheckResult =
       requestHash: string;
       repeatCount: number;
       sessionSpendMicroUsd: number;
+      reservedSpendMicroUsd: number;
     }
   | {
       halted: true;
@@ -34,9 +37,27 @@ interface SessionState {
   lastUpdatedMs: number;
 }
 
+function canonicalizeArgs(rawArgs: string): string {
+  try {
+    const parsed = JSON.parse(rawArgs) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const sorted = Object.keys(parsed as Record<string, unknown>)
+        .sort()
+        .reduce<Record<string, unknown>>((acc, k) => {
+          acc[k] = (parsed as Record<string, unknown>)[k];
+          return acc;
+        }, {});
+      return JSON.stringify(sorted);
+    }
+    return JSON.stringify(parsed);
+  } catch {
+    return rawArgs.trim().replace(/\s+/g, ' ');
+  }
+}
+
 /**
- * Computes a normalized SHA-256 hash of the trailing messages (up to 3) and tool definitions/calls
- * so near-identical agent loop iterations (whitespace variations) share the same signature.
+ * Computes a normalized SHA-256 hash of trailing messages (up to 3) and tool calls.
+ * Excludes unique per-turn tool_call_id values so rotating call IDs cannot bypass repeat checks.
  */
 export function computeLoopSignatureHash(request: ChatCompletionRequest): string {
   const tail = request.messages.slice(-3).map((msg) => ({
@@ -44,9 +65,8 @@ export function computeLoopSignatureHash(request: ChatCompletionRequest): string
     content: extractTextContent(msg.content).trim().replace(/\s+/g, ' ').toLowerCase(),
     tool_calls: msg.tool_calls?.map((tc) => ({
       name: tc.function.name,
-      arguments: tc.function.arguments.trim().replace(/\s+/g, ' '),
+      arguments: canonicalizeArgs(tc.function.arguments),
     })),
-    tool_call_id: msg.tool_call_id ?? null,
   }));
 
   const tools = request.tools?.map((t) => t.function.name) ?? [];
@@ -55,12 +75,19 @@ export function computeLoopSignatureHash(request: ChatCompletionRequest): string
 }
 
 /**
- * In-memory agent loop circuit breaker scoped by (orgId, sessionId).
+ * Bounded-memory (LRU) agent loop circuit breaker scoped by (orgId, sessionId).
  * MVP single-instance limitation: state is stored in process memory and does not
  * synchronize across multiple horizontally scaled proxy workers.
  */
 export class LoopBreaker {
-  private readonly sessions = new Map<string, SessionState>();
+  private readonly sessions: LRUCache<string, SessionState>;
+
+  constructor(maxSessions = 5000) {
+    this.sessions = new LRUCache<string, SessionState>({
+      max: maxSessions,
+      ttl: 1000 * 60 * 30,
+    });
+  }
 
   private sessionKey(orgId: string, sessionId: string): string {
     return `${orgId}:${sessionId}`;
@@ -115,15 +142,26 @@ export class LoopBreaker {
     prevTimestamps.push(nowMs);
     state.timestampsByHash.set(requestHash, prevTimestamps);
 
+    const reserved = Math.max(0, Math.trunc(input.estimatedSpendMicroUsd ?? 0));
+    state.spendMicroUsd += reserved;
+    this.sessions.set(key, state);
+
     return {
       halted: false,
       requestHash,
       repeatCount: nextCount,
       sessionSpendMicroUsd: state.spendMicroUsd,
+      reservedSpendMicroUsd: reserved,
     };
   }
 
-  recordSpend(orgId: string, sessionId: string, costMicroUsd: number, nowMs = Date.now()): void {
+  reconcileSpend(
+    orgId: string,
+    sessionId: string,
+    reservedMicroUsd: number,
+    actualMicroUsd: number,
+    nowMs = Date.now(),
+  ): void {
     const key = this.sessionKey(orgId, sessionId);
     let state = this.sessions.get(key);
     if (!state) {
@@ -132,10 +170,15 @@ export class LoopBreaker {
         spendMicroUsd: 0,
         lastUpdatedMs: nowMs,
       };
-      this.sessions.set(key, state);
     }
-    state.spendMicroUsd += Math.max(0, Math.trunc(costMicroUsd));
+    const delta = Math.trunc(actualMicroUsd) - Math.trunc(reservedMicroUsd);
+    state.spendMicroUsd = Math.max(0, state.spendMicroUsd + delta);
     state.lastUpdatedMs = nowMs;
+    this.sessions.set(key, state);
+  }
+
+  recordSpend(orgId: string, sessionId: string, costMicroUsd: number, nowMs = Date.now()): void {
+    this.reconcileSpend(orgId, sessionId, 0, costMicroUsd, nowMs);
   }
 
   getSessionSpend(orgId: string, sessionId: string): number {

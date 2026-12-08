@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getDb } from '@gatesave/db';
 import { getWebEnv } from '@/env';
+import { verifySameOriginCsrf } from '@/lib/csrf';
 import { createOrgVirtualKey, upsertCustomerBudget } from '@/lib/dashboard-data';
 import {
   getAuthSession,
@@ -10,7 +11,7 @@ import {
 } from '@/lib/session';
 
 const playgroundRequestSchema = z.object({
-  model: z.string().min(1).max(64).default('mock-pro'),
+  model: z.string().min(1).max(128).default('mock-pro'),
   prompt: z.string().min(1).max(4000),
   temperature: z.number().min(0).max(2).default(0),
   customerId: z.string().max(128).optional(),
@@ -25,6 +26,7 @@ const demoRateBuckets = new Map<string, { count: number; resetAt: number }>();
 
 function checkDemoPlaygroundLimit(key: string): boolean {
   const now = Date.now();
+  if (demoRateBuckets.size > 5000) demoRateBuckets.clear();
   const existing = demoRateBuckets.get(key);
   if (!existing || now >= existing.resetAt) {
     demoRateBuckets.set(key, { count: 1, resetAt: now + 60_000 });
@@ -36,6 +38,10 @@ function checkDemoPlaygroundLimit(key: string): boolean {
 }
 
 export async function POST(req: Request) {
+  if (!verifySameOriginCsrf(req)) {
+    return NextResponse.json({ error: 'Invalid CSRF or cross-origin request' }, { status: 403 });
+  }
+
   const session = await getAuthSession();
   if (!session) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -77,20 +83,24 @@ export async function POST(req: Request) {
     await setPlaygroundKeyCookie(virtualKey);
   }
 
-  const model = session.org.isDemo && !parsed.data.model.startsWith('mock-')
-    ? 'mock-pro'
-    : parsed.data.model;
+  const model =
+    session.org.isDemo && !parsed.data.model.startsWith('mock-')
+      ? 'mock-pro'
+      : parsed.data.model;
 
+  // Use dedicated isolated customer ID for Budget-Cap simulation so real/demo customers are never clobbered
   let effectiveCustomerId = parsed.data.customerId?.trim();
   if (parsed.data.simulateBudgetCap) {
-    effectiveCustomerId = effectiveCustomerId || 'cust_playground_cap';
+    effectiveCustomerId = 'cust_playground_cap';
     await upsertCustomerBudget(db, session.org.id, {
       customerId: effectiveCustomerId,
-      monthlyLimitMicroUsd: 1_000, // $0.001 soft cap -> triggers downgrade on mock-pro
-      hardLimitMicroUsd: 2_000_000, // $2.00 hard cap -> allows downgrade to mock-mini
+      monthlyLimitMicroUsd: 1_000, // $0.001 soft cap -> triggers downgrade on mock-pro / mock-standard
+      hardLimitMicroUsd: 2_000_000,
       downgradeModel: 'mock-mini',
     });
   }
+
+  const effectiveRouteKey = parsed.data.routeKey?.trim() || 'playground';
 
   const headers: Record<string, string> = {
     Authorization: `Bearer ${virtualKey}`,
@@ -102,9 +112,7 @@ export async function POST(req: Request) {
   if (parsed.data.sessionId?.trim()) {
     headers['x-session-id'] = parsed.data.sessionId.trim();
   }
-  if (parsed.data.routeKey?.trim()) {
-    headers['x-gatesave-route'] = parsed.data.routeKey.trim();
-  }
+  headers['x-gatesave-route'] = effectiveRouteKey;
 
   const proxyPayload = {
     model,
@@ -113,8 +121,8 @@ export async function POST(req: Request) {
     messages: [{ role: 'user', content: parsed.data.prompt }],
     gatesave: {
       cache: parsed.data.temperature === 0,
-      route_key: parsed.data.routeKey?.trim() || 'default',
-      mock_latency_ms: 25,
+      route_key: effectiveRouteKey,
+      mock_latency_ms: 20,
       mock_failover_test: parsed.data.simulateFailover,
     },
   };

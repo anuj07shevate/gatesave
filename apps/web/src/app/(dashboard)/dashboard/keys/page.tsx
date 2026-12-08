@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Copy, Check, Plus, Trash2 } from 'lucide-react';
+import { Check, Copy, Plus, Trash2 } from 'lucide-react';
 import { formatMicroUsd, MODEL_PRICING, type ProviderId } from '@gatesave/shared';
 import { DeleteOrgDangerZone } from '@/components/dashboard/DeleteOrgDangerZone';
 import { Badge } from '@/components/ui/Badge';
@@ -52,6 +52,8 @@ interface CustomerBudgetItem {
 
 export default function KeysAndBudgetsPage() {
   const [org, setOrg] = useState<OrgSettings | null>(null);
+  const [proxyBaseUrl, setProxyBaseUrl] = useState<string>('');
+  const [copiedBaseUrl, setCopiedBaseUrl] = useState(false);
   const [vKeys, setVKeys] = useState<VirtualKeyItem[]>([]);
   const [pKeys, setPKeys] = useState<ProviderKeyItem[]>([]);
   const [budgets, setBudgets] = useState<CustomerBudgetItem[]>([]);
@@ -74,10 +76,14 @@ export default function KeysAndBudgetsPage() {
   const [hardLimitUsd, setHardLimitUsd] = useState('10.00');
   const [downgradeModel, setDowngradeModel] = useState('');
 
+  const [loopRepeats, setLoopRepeats] = useState('5');
+  const [loopWindow, setLoopWindow] = useState('60');
+  const [loopCapUsd, setLoopCapUsd] = useState('0.25');
+
   const [submitting, setSubmitting] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (background = false) => {
+    if (!background) setLoading(true);
     setError(null);
     try {
       const [keysRes, budRes] = await Promise.all([
@@ -89,12 +95,19 @@ export default function KeysAndBudgetsPage() {
 
       const keysJson = (await keysRes.json()) as {
         org: OrgSettings | null;
+        proxyBaseUrl?: string;
         virtualKeys: VirtualKeyItem[];
         providerKeys: ProviderKeyItem[];
       };
       const budJson = (await budRes.json()) as { budgets: CustomerBudgetItem[] };
 
       setOrg(keysJson.org);
+      if (keysJson.proxyBaseUrl) setProxyBaseUrl(keysJson.proxyBaseUrl);
+      if (keysJson.org) {
+        setLoopRepeats(String(keysJson.org.loopMaxRepeats));
+        setLoopWindow(String(keysJson.org.loopWindowSeconds));
+        setLoopCapUsd((keysJson.org.loopSessionCapMicroUsd / 1_000_000).toFixed(2));
+      }
       setVKeys(keysJson.virtualKeys);
       setPKeys(keysJson.providerKeys);
       setBudgets(budJson.budgets);
@@ -106,18 +119,18 @@ export default function KeysAndBudgetsPage() {
   }, []);
 
   useEffect(() => {
-    void load();
+    void load(false);
   }, [load]);
 
   async function handleCreateVirtualKey(e: FormEvent) {
     e.preventDefault();
-    if (!newKeyName.trim()) return;
+    if (!newKeyName.trim() || org?.isDemo) return;
     setSubmitting(true);
     setActionError(null);
     try {
       const res = await fetch('/api/dashboard/keys', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', 'x-gatesave-csrf': '1' },
         body: JSON.stringify({
           kind: 'virtual_key',
           name: newKeyName.trim(),
@@ -128,7 +141,7 @@ export default function KeysAndBudgetsPage() {
       if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
       setCreatedRawKey(json.rawKey ?? null);
       setNewKeyName('');
-      await load();
+      await load(true);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Failed to create key');
     } finally {
@@ -137,26 +150,44 @@ export default function KeysAndBudgetsPage() {
   }
 
   async function handleRevokeVirtualKey(id: string) {
+    if (org?.isDemo) return;
     setActionError(null);
     const res = await fetch(`/api/dashboard/keys?kind=virtual_key&id=${encodeURIComponent(id)}`, {
       method: 'DELETE',
+      headers: { 'x-gatesave-csrf': '1' },
     });
     if (!res.ok) {
-      setActionError('Unable to revoke virtual key.');
+      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      setActionError(body.error ?? 'Unable to revoke virtual key.');
       return;
     }
-    await load();
+    await load(true);
+  }
+
+  async function handleDeleteProviderKey(id: string) {
+    if (org?.isDemo) return;
+    setActionError(null);
+    const res = await fetch(`/api/dashboard/keys?kind=provider_key&id=${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: { 'x-gatesave-csrf': '1' },
+    });
+    if (!res.ok) {
+      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      setActionError(body.error ?? 'Unable to delete provider key.');
+      return;
+    }
+    await load(true);
   }
 
   async function handleSaveProviderKey(e: FormEvent) {
     e.preventDefault();
-    if (!providerLabel.trim() || !providerApiKey.trim()) return;
+    if (!providerLabel.trim() || !providerApiKey.trim() || org?.isDemo) return;
     setSubmitting(true);
     setActionError(null);
     try {
       const res = await fetch('/api/dashboard/keys', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', 'x-gatesave-csrf': '1' },
         body: JSON.stringify({
           kind: 'provider_key',
           provider: providerName,
@@ -168,7 +199,7 @@ export default function KeysAndBudgetsPage() {
       if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
       setProviderLabel('');
       setProviderApiKey('');
-      await load();
+      await load(true);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Failed to save provider key');
     } finally {
@@ -178,18 +209,20 @@ export default function KeysAndBudgetsPage() {
 
   async function handleUpsertBudget(e: FormEvent) {
     e.preventDefault();
-    if (!customerId.trim()) return;
+    if (!customerId.trim() || org?.isDemo) return;
     const softMicro = Math.max(0, Math.round(Number.parseFloat(softLimitUsd || '0') * 1_000_000));
-    const hardMicro = Math.max(
-      softMicro,
-      Math.round(Number.parseFloat(hardLimitUsd || '0') * 1_000_000),
-    );
+    const hardMicro = Math.max(0, Math.round(Number.parseFloat(hardLimitUsd || '0') * 1_000_000));
+    if (hardMicro < softMicro) {
+      setActionError('Hard cap must be greater than or equal to the soft monthly cap.');
+      return;
+    }
+
     setSubmitting(true);
     setActionError(null);
     try {
       const res = await fetch('/api/dashboard/budgets', {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: { 'content-type': 'application/json', 'x-gatesave-csrf': '1' },
         body: JSON.stringify({
           customerId: customerId.trim(),
           monthlyLimitMicroUsd: softMicro,
@@ -200,7 +233,7 @@ export default function KeysAndBudgetsPage() {
       const json = (await res.json()) as { error?: string };
       if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
       setCustomerId('');
-      await load();
+      await load(true);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Failed to save customer budget');
     } finally {
@@ -208,30 +241,104 @@ export default function KeysAndBudgetsPage() {
     }
   }
 
+  async function handleDeleteBudget(id: string) {
+    if (org?.isDemo) return;
+    setActionError(null);
+    const res = await fetch(`/api/dashboard/budgets?id=${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: { 'x-gatesave-csrf': '1' },
+    });
+    if (!res.ok) {
+      setActionError('Unable to delete budget.');
+      return;
+    }
+    await load(true);
+  }
+
   async function handleToggleStoreBodies() {
-    if (!org) return;
+    if (!org || org.isDemo) return;
     setActionError(null);
     const res = await fetch('/api/dashboard/keys', {
       method: 'PATCH',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', 'x-gatesave-csrf': '1' },
       body: JSON.stringify({ storeBodies: !org.storeBodies }),
     });
-    if (res.ok) {
-      await load();
+    if (!res.ok) {
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      setActionError(json.error ?? 'Unable to update privacy setting');
+      return;
+    }
+    await load(true);
+  }
+
+  async function handleSaveLoopGuardrails(e: FormEvent) {
+    e.preventDefault();
+    if (!org || org.isDemo) return;
+    setActionError(null);
+    setSubmitting(true);
+    try {
+      const capMicro = Math.max(10_000, Math.round(Number.parseFloat(loopCapUsd || '0.25') * 1_000_000));
+      const res = await fetch('/api/dashboard/keys', {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json', 'x-gatesave-csrf': '1' },
+        body: JSON.stringify({
+          loopMaxRepeats: Number.parseInt(loopRepeats, 10) || 5,
+          loopWindowSeconds: Number.parseInt(loopWindow, 10) || 60,
+          loopSessionCapMicroUsd: capMicro,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
+      await load(true);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to update loop guardrails');
+    } finally {
+      setSubmitting(false);
     }
   }
 
+  const isDemo = Boolean(org?.isDemo);
+
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight text-text-primary">
-          Virtual Keys &amp; Customer Budgets
-        </h1>
-        <p className="mt-1 text-xs text-text-muted">
-          Manage proxy virtual keys, encrypted BYOK provider credentials, and UTC monthly customer
-          caps.
-        </p>
+    <div className="min-w-0 space-y-6">
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight text-text-primary">
+            Keys, Budgets &amp; Settings
+          </h1>
+          <p className="mt-1 text-xs text-text-muted">
+            Manage proxy virtual keys, encrypted BYOK provider credentials, UTC monthly customer
+            caps, and organization guardrails.
+          </p>
+        </div>
+
+        {proxyBaseUrl && (
+          <div className="flex items-center gap-2 rounded-lg border border-border-subtle bg-bg-surface px-3 py-1.5">
+            <span className="text-[11px] text-text-muted">Proxy URL:</span>
+            <code className="font-mono text-xs text-accent">{proxyBaseUrl}</code>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-6 px-2 text-[11px]"
+              onClick={() => {
+                void navigator.clipboard?.writeText(proxyBaseUrl);
+                setCopiedBaseUrl(true);
+                setTimeout(() => setCopiedBaseUrl(false), 1800);
+              }}
+            >
+              {copiedBaseUrl ? 'Copied' : 'Copy'}
+            </Button>
+          </div>
+        )}
       </div>
+
+      {isDemo && (
+        <div className="rounded-xl border border-warn/30 bg-warn/10 px-4 py-3 text-xs text-warn">
+          Demo Mode is active: key creation, BYOK provider credentials, budget edits, privacy
+          toggles, and organization deletion are read-only so shared demo traffic stays consistent.
+        </div>
+      )}
 
       {actionError && <ErrorState title="Action failed" message={actionError} />}
 
@@ -242,12 +349,12 @@ export default function KeysAndBudgetsPage() {
         </div>
       )}
 
-      {!loading && error && <ErrorState message={error} onRetry={load} />}
+      {!loading && error && <ErrorState message={error} onRetry={() => void load(false)} />}
 
       {!loading && !error && (
         <>
           {/* Virtual Keys */}
-          <Card>
+          <Card className="min-w-0">
             <CardHeader>
               <div>
                 <CardTitle>Proxy Virtual Keys</CardTitle>
@@ -271,7 +378,7 @@ export default function KeysAndBudgetsPage() {
                   size="sm"
                   variant="secondary"
                   onClick={() => {
-                    void navigator.clipboard.writeText(createdRawKey);
+                    void navigator.clipboard?.writeText(createdRawKey);
                     setCopiedKey(true);
                     setTimeout(() => setCopiedKey(false), 1800);
                   }}
@@ -289,22 +396,24 @@ export default function KeysAndBudgetsPage() {
             <form onSubmit={handleCreateVirtualKey} className="mb-4 flex flex-wrap gap-2">
               <input
                 type="text"
+                disabled={isDemo}
                 value={newKeyName}
                 onChange={(e) => setNewKeyName(e.target.value)}
                 placeholder="Key name (e.g. prod-backend)"
                 aria-label="New virtual key name"
-                className="h-9 flex-1 min-w-[180px] rounded-lg border border-border-subtle bg-bg-base px-3 text-xs text-text-primary placeholder:text-text-faint focus:border-accent focus:outline-none"
+                className="h-9 flex-1 min-w-[180px] rounded-lg border border-border-subtle bg-bg-base px-3 text-xs text-text-primary placeholder:text-text-muted/60 focus:border-accent focus:outline-none disabled:opacity-50"
               />
               <input
                 type="number"
+                disabled={isDemo}
                 value={newKeyRpm}
                 onChange={(e) => setNewKeyRpm(e.target.value)}
                 min={1}
                 max={10000}
                 aria-label="Rate limit RPM"
-                className="h-9 w-28 rounded-lg border border-border-subtle bg-bg-base px-3 font-mono text-xs text-text-primary focus:border-accent focus:outline-none"
+                className="h-9 w-28 rounded-lg border border-border-subtle bg-bg-base px-3 font-mono text-xs text-text-primary focus:border-accent focus:outline-none disabled:opacity-50"
               />
-              <Button type="submit" size="md" loading={submitting}>
+              <Button type="submit" size="md" disabled={isDemo} loading={submitting}>
                 <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />
                 Create Key
               </Button>
@@ -355,7 +464,7 @@ export default function KeysAndBudgetsPage() {
                     header: '',
                     align: 'right',
                     render: (r) =>
-                      r.isActive ? (
+                      r.isActive && !isDemo ? (
                         <Button
                           variant="ghost"
                           size="sm"
@@ -372,7 +481,7 @@ export default function KeysAndBudgetsPage() {
           </Card>
 
           {/* Customer Budgets */}
-          <Card>
+          <Card className="min-w-0">
             <CardHeader>
               <div>
                 <CardTitle>Per-Customer UTC Monthly Budgets</CardTitle>
@@ -383,49 +492,71 @@ export default function KeysAndBudgetsPage() {
               </div>
             </CardHeader>
 
-            <form onSubmit={handleUpsertBudget} className="mb-4 grid gap-2 sm:grid-cols-5">
-              <input
-                type="text"
-                value={customerId}
-                onChange={(e) => setCustomerId(e.target.value)}
-                placeholder="x-customer-id"
-                aria-label="Customer ID"
-                className="h-9 rounded-lg border border-border-subtle bg-bg-base px-3 font-mono text-xs text-text-primary placeholder:text-text-faint focus:border-accent focus:outline-none"
-              />
-              <input
-                type="number"
-                step="0.01"
-                value={softLimitUsd}
-                onChange={(e) => setSoftLimitUsd(e.target.value)}
-                placeholder="Soft cap ($)"
-                aria-label="Soft monthly cap USD"
-                className="h-9 rounded-lg border border-border-subtle bg-bg-base px-3 font-mono text-xs text-text-primary focus:border-accent focus:outline-none"
-              />
-              <input
-                type="number"
-                step="0.01"
-                value={hardLimitUsd}
-                onChange={(e) => setHardLimitUsd(e.target.value)}
-                placeholder="Hard cap ($)"
-                aria-label="Hard monthly cap USD"
-                className="h-9 rounded-lg border border-border-subtle bg-bg-base px-3 font-mono text-xs text-text-primary focus:border-accent focus:outline-none"
-              />
-              <select
-                value={downgradeModel}
-                onChange={(e) => setDowngradeModel(e.target.value)}
-                aria-label="Downgrade model override"
-                className="h-9 rounded-lg border border-border-subtle bg-bg-base px-2.5 font-mono text-xs text-text-primary focus:border-accent focus:outline-none"
-              >
-                <option value="">Default downgrade map</option>
-                {Object.keys(MODEL_PRICING).map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
-              <Button type="submit" size="md" loading={submitting}>
-                Save Budget
-              </Button>
+            <form onSubmit={handleUpsertBudget} className="mb-4 grid gap-3 sm:grid-cols-5">
+              <div>
+                <label className="mb-1 block text-[11px] text-text-muted">Customer ID</label>
+                <input
+                  type="text"
+                  disabled={isDemo}
+                  value={customerId}
+                  onChange={(e) => setCustomerId(e.target.value)}
+                  placeholder="x-customer-id"
+                  className="h-9 w-full rounded-lg border border-border-subtle bg-bg-base px-3 font-mono text-xs text-text-primary placeholder:text-text-muted/60 focus:border-accent focus:outline-none disabled:opacity-50"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] text-text-muted">Soft Cap ($/mo)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  disabled={isDemo}
+                  value={softLimitUsd}
+                  onChange={(e) => setSoftLimitUsd(e.target.value)}
+                  className="h-9 w-full rounded-lg border border-border-subtle bg-bg-base px-3 font-mono text-xs text-text-primary focus:border-accent focus:outline-none disabled:opacity-50"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] text-text-muted">Hard Cap ($/mo)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  disabled={isDemo}
+                  value={hardLimitUsd}
+                  onChange={(e) => setHardLimitUsd(e.target.value)}
+                  className="h-9 w-full rounded-lg border border-border-subtle bg-bg-base px-3 font-mono text-xs text-text-primary focus:border-accent focus:outline-none disabled:opacity-50"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] text-text-muted">Downgrade Model</label>
+                <select
+                  disabled={isDemo}
+                  value={downgradeModel}
+                  onChange={(e) => setDowngradeModel(e.target.value)}
+                  className="h-9 w-full rounded-lg border border-border-subtle bg-bg-base px-2.5 font-mono text-xs text-text-primary focus:border-accent focus:outline-none disabled:opacity-50"
+                >
+                  <option value="">Default downgrade map</option>
+                  {Object.values(MODEL_PRICING)
+                    .filter((m) => m.tier !== 'flagship' && m.model !== 'mock-judge')
+                    .map((m) => (
+                      <option key={m.model} value={m.model}>
+                        {m.model}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              <div className="flex items-end">
+                <Button
+                  type="submit"
+                  size="md"
+                  disabled={isDemo}
+                  loading={submitting}
+                  className="w-full whitespace-nowrap"
+                >
+                  Save Budget
+                </Button>
+              </div>
             </form>
 
             {budgets.length === 0 ? (
@@ -484,6 +615,22 @@ export default function KeysAndBudgetsPage() {
                       </Badge>
                     ),
                   },
+                  {
+                    key: 'actions',
+                    header: '',
+                    align: 'right',
+                    render: (b) =>
+                      !isDemo ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => void handleDeleteBudget(b.id)}
+                          aria-label={`Delete budget for ${b.customerId}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5 text-danger" strokeWidth={1.5} />
+                        </Button>
+                      ) : null,
+                  },
                 ]}
               />
             )}
@@ -491,7 +638,7 @@ export default function KeysAndBudgetsPage() {
 
           {/* Provider Keys & Privacy */}
           <div className="grid gap-4 lg:grid-cols-2">
-            <Card>
+            <Card className="min-w-0">
               <CardHeader>
                 <div>
                   <CardTitle>BYOK Provider Credentials</CardTitle>
@@ -501,7 +648,7 @@ export default function KeysAndBudgetsPage() {
                 </div>
               </CardHeader>
 
-              {org?.isDemo ? (
+              {isDemo ? (
                 <div className="rounded-lg border border-warn/30 bg-warn/10 p-3 text-xs text-warn">
                   Demo organization uses the built-in zero-cost Mock Provider only. External
                   provider keys are disabled in demo mode.
@@ -555,14 +702,26 @@ export default function KeysAndBudgetsPage() {
                         <Badge tone="info">{pk.provider}</Badge>
                         <span>{pk.label}</span>
                       </div>
-                      <span className="font-mono text-text-muted">****{pk.keyLast4}</span>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-text-muted">****{pk.keyLast4}</span>
+                        {!isDemo && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => void handleDeleteProviderKey(pk.id)}
+                            aria-label={`Delete ${pk.label}`}
+                          >
+                            <Trash2 className="h-3.5 w-3.5 text-danger" strokeWidth={1.5} />
+                          </Button>
+                        )}
+                      </div>
                     </div>
                   ))}
                 </div>
               )}
             </Card>
 
-            <Card>
+            <Card className="min-w-0">
               <CardHeader>
                 <div>
                   <CardTitle>Privacy &amp; Loop Guardrails</CardTitle>
@@ -585,30 +744,58 @@ export default function KeysAndBudgetsPage() {
                     <Button
                       variant={org.storeBodies ? 'primary' : 'secondary'}
                       size="sm"
+                      disabled={isDemo}
                       onClick={() => void handleToggleStoreBodies()}
                     >
                       {org.storeBodies ? 'Enabled' : 'Disabled'}
                     </Button>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-3 rounded-lg border border-border-subtle bg-bg-base/60 p-3 font-mono tabular-nums">
-                    <div>
-                      <div className="text-[11px] text-text-muted">Max Repeats</div>
-                      <div className="mt-1 text-sm text-text-primary">{org.loopMaxRepeats}</div>
-                    </div>
-                    <div>
-                      <div className="text-[11px] text-text-muted">Window</div>
-                      <div className="mt-1 text-sm text-text-primary">
-                        {org.loopWindowSeconds}s
+                  <form onSubmit={handleSaveLoopGuardrails} className="space-y-2.5">
+                    <div className="grid grid-cols-3 gap-3 rounded-lg border border-border-subtle bg-bg-base/60 p-3 font-mono tabular-nums">
+                      <div>
+                        <label className="text-[11px] text-text-muted">Max Repeats</label>
+                        <input
+                          type="number"
+                          min={2}
+                          max={100}
+                          disabled={isDemo}
+                          value={loopRepeats}
+                          onChange={(e) => setLoopRepeats(e.target.value)}
+                          className="mt-1 h-8 w-full rounded border border-border-subtle bg-bg-base px-2 text-xs text-text-primary focus:border-accent focus:outline-none disabled:opacity-50"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] text-text-muted">Window (s)</label>
+                        <input
+                          type="number"
+                          min={5}
+                          max={3600}
+                          disabled={isDemo}
+                          value={loopWindow}
+                          onChange={(e) => setLoopWindow(e.target.value)}
+                          className="mt-1 h-8 w-full rounded border border-border-subtle bg-bg-base px-2 text-xs text-text-primary focus:border-accent focus:outline-none disabled:opacity-50"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[11px] text-text-muted">Session Cap ($)</label>
+                        <input
+                          type="number"
+                          step="0.05"
+                          min="0.01"
+                          disabled={isDemo}
+                          value={loopCapUsd}
+                          onChange={(e) => setLoopCapUsd(e.target.value)}
+                          className="mt-1 h-8 w-full rounded border border-border-subtle bg-bg-base px-2 text-xs text-text-primary focus:border-accent focus:outline-none disabled:opacity-50"
+                        />
                       </div>
                     </div>
-                    <div>
-                      <div className="text-[11px] text-text-muted">Session Cap</div>
-                      <div className="mt-1 text-sm text-text-primary">
-                        {formatMicroUsd(org.loopSessionCapMicroUsd)}
-                      </div>
-                    </div>
-                  </div>
+                    {!isDemo && (
+                      <Button type="submit" size="sm" variant="secondary" loading={submitting}>
+                        Save Guardrail Thresholds
+                      </Button>
+                    )}
+                  </form>
                 </div>
               )}
             </Card>
