@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: gatesave-proxy
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build:packages && npm run build --workspace=@gatesave/proxy
+    startCommand: npm run start --workspace=@gatesave/proxy
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_AUTH_TOKEN
+        sync: false
+      - key: ENCRYPTION_KEY
+        sync: false
+      - key: ENCRYPTION_KEY_VERSION
+        value: "1"
+      - key: ALLOWED_ORIGIN
+        sync: false
+      - key: SHADOW_CONCURRENCY
+        value: "4"
+      - key: ENABLE_SEMANTIC_CACHE
+        value: "false"

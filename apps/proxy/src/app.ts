@@ -147,10 +147,18 @@ export function createProxyApp(env: ProxyEnv, deps: ProxyDeps = {}): {
 
   const getActiveDb = (): GateSaveDb => deps.db ?? getDb().db;
 
+  const allowedOrigins = env.ALLOWED_ORIGIN.split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+
   app.use(
     '/v1/*',
     cors({
-      origin: env.ALLOWED_ORIGIN,
+      origin: (origin) => {
+        if (!origin) return allowedOrigins[0] ?? '';
+        if (allowedOrigins.includes('*')) return origin;
+        return allowedOrigins.includes(origin) ? origin : '';
+      },
       allowMethods: ['POST', 'OPTIONS'],
       allowHeaders: [
         'Authorization',

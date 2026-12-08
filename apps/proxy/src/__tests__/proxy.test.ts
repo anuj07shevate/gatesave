@@ -574,4 +574,41 @@ describe('GateSave Proxy Core (Phase 2)', () => {
     });
     expect(res.status).toBe(403);
   });
+
+  it('reports DB health on GET /health and enforces ALLOWED_ORIGIN CORS on /v1/*', async () => {
+    const env = {
+      ...makeTestEnv(),
+      ALLOWED_ORIGIN: 'https://gatesave.vercel.app,http://localhost:3000',
+    };
+    const { app } = createProxyApp(env, { db });
+
+    const healthRes = await app.request('/health');
+    expect(healthRes.status).toBe(200);
+    const healthJson = (await healthRes.json()) as { status: string; db: string };
+    expect(healthJson).toEqual({
+      status: 'ok',
+      service: 'gatesave-proxy',
+      db: 'connected',
+    });
+
+    const allowedCors = await app.request('/v1/chat/completions', {
+      method: 'OPTIONS',
+      headers: {
+        origin: 'https://gatesave.vercel.app',
+        'access-control-request-method': 'POST',
+      },
+    });
+    expect(allowedCors.headers.get('access-control-allow-origin')).toBe(
+      'https://gatesave.vercel.app',
+    );
+
+    const blockedCors = await app.request('/v1/chat/completions', {
+      method: 'OPTIONS',
+      headers: {
+        origin: 'https://evil.example.com',
+        'access-control-request-method': 'POST',
+      },
+    });
+    expect(blockedCors.headers.get('access-control-allow-origin')).toBeNull();
+  });
 });
