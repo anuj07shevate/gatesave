@@ -92,7 +92,7 @@ export function MarketingNav() {
           onClick={() => setMobileOpen((v) => !v)}
           aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
           aria-expanded={mobileOpen}
-          className="icon-pop-glow-aqua p-2 text-text-muted hover:bg-bg-raised hover:text-text-primary md:hidden"
+          className="icon-pop-glow p-2 text-text-muted hover:bg-bg-raised hover:text-text-primary md:hidden"
         >
           {mobileOpen ? (
             <X className="h-5 w-5" strokeWidth={1.5} />

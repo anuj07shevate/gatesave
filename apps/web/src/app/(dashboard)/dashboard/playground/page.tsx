@@ -237,7 +237,7 @@ export default function PlaygroundPage() {
                   onClick={() => setSimMode((m) => (m === 'failover' ? 'none' : 'failover'))}
                   className="group"
                 >
-                  <span className="icon-pop-glow-aqua inline-flex h-5 w-5 items-center justify-center">
+                  <span className="icon-pop-glow inline-flex h-5 w-5 items-center justify-center">
                     <Zap className="h-3 w-3" strokeWidth={1.6} />
                   </span>
                   Failover (503 -&gt; backup)

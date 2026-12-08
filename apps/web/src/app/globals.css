@@ -2,23 +2,25 @@
 
 :root {
   color-scheme: dark;
-  --bg-base: #0F1C20;
-  --bg-surface: #1A2E35;
-  --bg-raised: #30525C;
-  --border: rgba(76, 132, 141, 0.32);
+  --bg-base: #140022;
+  --bg-surface: #290044;
+  --bg-raised: #3D0359;
+  --border: rgba(133, 37, 114, 0.42);
   --border-subtle: var(--border);
-  --text-primary: #ECE8E5;
-  --text-muted: #BFB9B5;
-  --text-faint: #6E848A;
-  --accent: #D6794D;
-  --accent-hover: #C35627;
-  --accent-ink: #0F1C20;
-  --accent-soft: #DCAA89;
-  --info: #4C848D;
-  --info-text: #6BA6B0;
-  --warn: #DCAA89;
-  --danger: #C35627;
-  --danger-text: #E07046;
+  --text-primary: #F7F2E2;
+  --text-muted: #CBB8D4;
+  --text-faint: #7A558A;
+  --accent: #EFE0A8;
+  --accent-hover: #DFCA7E;
+  --accent-ink: #290044;
+  --accent-secondary: #58007A;
+  --accent-soft: #EFE0A8;
+  --info: #B66CA8;
+  --info-text: #C783BA;
+  --warn: #EFE0A8;
+  --danger: #E06C88;
+  --danger-text: #E06C88;
+  --chart-3: #8E44AD;
 }
 
 @theme inline {
@@ -33,12 +35,14 @@
   --color-accent: var(--accent);
   --color-accent-hover: var(--accent-hover);
   --color-accent-ink: var(--accent-ink);
+  --color-accent-secondary: var(--accent-secondary);
   --color-accent-soft: var(--accent-soft);
   --color-info: var(--info);
   --color-info-text: var(--info-text);
   --color-warn: var(--warn);
   --color-danger: var(--danger);
   --color-danger-text: var(--danger-text);
+  --color-chart-3: var(--chart-3);
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
 }
@@ -64,11 +68,7 @@ body {
   .icon-pop-glow:hover,
   .icon-pop-glow:focus-visible,
   .group:hover .icon-pop-glow,
-  .group:focus-visible .icon-pop-glow,
-  .icon-pop-glow-aqua:hover,
-  .icon-pop-glow-aqua:focus-visible,
-  .group:hover .icon-pop-glow-aqua,
-  .group:focus-visible .icon-pop-glow-aqua {
+  .group:focus-visible .icon-pop-glow {
     transform: none;
   }
 }
@@ -76,18 +76,18 @@ body {
 .gs-card-surface {
   background-color: var(--bg-surface);
   border: 1px solid var(--border);
-  box-shadow: inset 0 1px 0 0 rgba(236, 232, 229, 0.04), 0 4px 16px rgba(0, 0, 0, 0.24);
+  box-shadow: inset 0 1px 0 0 rgba(247, 242, 226, 0.05), 0 4px 16px rgba(10, 0, 18, 0.35);
 }
 
 .gs-hero-savings {
   border-left: 3px solid var(--accent);
   box-shadow:
-    inset 0 1px 0 0 rgba(220, 170, 137, 0.12),
-    0 0 28px rgba(214, 121, 77, 0.10);
+    inset 0 1px 0 0 rgba(239, 224, 168, 0.14),
+    0 0 28px rgba(239, 224, 168, 0.09);
 }
 
 .icon-pop-glow {
-  border: 1px solid rgba(76, 132, 141, 0.25);
+  border: 1px solid rgba(133, 37, 114, 0.40);
   border-radius: 8px;
   transition:
     transform 180ms ease-out,
@@ -100,28 +100,8 @@ body {
 .group:hover .icon-pop-glow,
 .group:focus-visible .icon-pop-glow {
   transform: translateY(-2px) scale(1.08);
-  border-color: rgba(220, 170, 137, 0.55);
+  border-color: rgba(239, 224, 168, 0.55);
   box-shadow:
-    0 0 0 1px rgba(220, 170, 137, 0.25),
-    0 0 12px rgba(214, 121, 77, 0.28);
-}
-
-.icon-pop-glow-aqua {
-  border: 1px solid rgba(76, 132, 141, 0.25);
-  border-radius: 8px;
-  transition:
-    transform 180ms ease-out,
-    box-shadow 180ms ease-out,
-    border-color 180ms ease-out;
-}
-
-.icon-pop-glow-aqua:hover,
-.icon-pop-glow-aqua:focus-visible,
-.group:hover .icon-pop-glow-aqua,
-.group:focus-visible .icon-pop-glow-aqua {
-  transform: translateY(-2px) scale(1.08);
-  border-color: rgba(76, 132, 141, 0.55);
-  box-shadow:
-    0 0 0 1px rgba(76, 132, 141, 0.25),
-    0 0 12px rgba(76, 132, 141, 0.30);
+    0 0 0 1px rgba(239, 224, 168, 0.22),
+    0 0 12px rgba(239, 224, 168, 0.25);
 }

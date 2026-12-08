@@ -13,7 +13,7 @@ import {
 export const CHART_SERIES_COLORS = [
   'var(--accent)',
   'var(--info)',
-  'var(--accent-soft)',
+  'var(--chart-3)',
   'var(--text-muted)',
 ] as const;
 
@@ -126,8 +126,8 @@ export function LatencyChart({ data }: { data: DailySeriesPoint[] }) {
         <AreaChart data={data} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
           <defs>
             <linearGradient id="gsLatGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="var(--info)" stopOpacity={0.25} />
-              <stop offset="100%" stopColor="var(--info)" stopOpacity={0} />
+              <stop offset="0%" stopColor="var(--chart-3)" stopOpacity={0.28} />
+              <stop offset="100%" stopColor="var(--chart-3)" stopOpacity={0} />
             </linearGradient>
           </defs>
           <CartesianGrid vertical={false} stroke="var(--border-subtle)" strokeDasharray="3 3" />
@@ -148,7 +148,7 @@ export function LatencyChart({ data }: { data: DailySeriesPoint[] }) {
             type="monotone"
             dataKey="avgLatencyMs"
             name="Avg Latency"
-            stroke="var(--info)"
+            stroke="var(--chart-3)"
             strokeWidth={2}
             fill="url(#gsLatGrad)"
             isAnimationActive={false}

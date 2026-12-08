@@ -135,7 +135,7 @@ export function DashboardShell({
               type="button"
               onClick={() => setCollapsed(true)}
               aria-label="Collapse sidebar"
-              className="icon-pop-glow-aqua p-1.5 text-text-muted hover:bg-bg-raised hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              className="icon-pop-glow p-1.5 text-text-muted hover:bg-bg-raised hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <ChevronLeft className="h-4 w-4" strokeWidth={1.5} />
             </button>
@@ -150,7 +150,7 @@ export function DashboardShell({
               type="button"
               onClick={() => setCollapsed(false)}
               aria-label="Expand sidebar"
-              className="icon-pop-glow-aqua p-2 text-text-muted hover:bg-bg-raised hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              className="icon-pop-glow p-2 text-text-muted hover:bg-bg-raised hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <ChevronRight className="h-4 w-4" strokeWidth={1.5} />
             </button>
@@ -176,7 +176,7 @@ export function DashboardShell({
                 type="button"
                 onClick={() => setMobileOpen(false)}
                 aria-label="Close navigation menu"
-                className="icon-pop-glow-aqua p-1.5 text-text-muted hover:bg-bg-raised hover:text-text-primary"
+                className="icon-pop-glow p-1.5 text-text-muted hover:bg-bg-raised hover:text-text-primary"
               >
                 <X className="h-4 w-4" strokeWidth={1.5} />
               </button>
@@ -194,7 +194,7 @@ export function DashboardShell({
               type="button"
               onClick={() => setMobileOpen(true)}
               aria-label="Open navigation menu"
-              className="icon-pop-glow-aqua p-1.5 text-text-muted hover:bg-bg-raised hover:text-text-primary md:hidden"
+              className="icon-pop-glow p-1.5 text-text-muted hover:bg-bg-raised hover:text-text-primary md:hidden"
             >
               <Menu className="h-5 w-5" strokeWidth={1.5} />
             </button>
