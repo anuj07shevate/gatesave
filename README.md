@@ -52,10 +52,11 @@ Runs locally with **zero paid services** and **zero Docker**, and deploys on **$
    ```powershell
    Copy-Item .env.example .env
    ```
-3. Install dependencies and run migrations:
+3. Install dependencies, migrate, and seed the 7-day demo org:
    ```powershell
    npm install
    npm run db:migrate
+   npm run db:seed
    ```
 4. Start both apps (`proxy` on `:4000`, `web` on `:3000`):
    ```powershell
@@ -68,3 +69,14 @@ Runs locally with **zero paid services** and **zero Docker**, and deploys on **$
    npm test
    npm run build
    ```
+
+## Manual QA Checklist
+
+- [ ] **Startup**: `npm run dev` boots proxy (`:4000`) and web (`:3000`) cleanly without Docker or paid services.
+- [ ] **Health check**: `GET http://localhost:4000/health` returns `{"status":"ok","db":"connected"}`.
+- [ ] **Proxy JSON & SSE**: `POST http://localhost:4000/v1/chat/completions` with `Authorization: Bearer gs_live_demo000000000000000000000000` and `"model": "mock-pro"` returns 200 JSON (and `data: [DONE]` when `"stream": true`).
+- [ ] **Exact Cache**: Repeat a `temperature: 0` request twice; verify second response has `x-gatesave-cache: HIT`, `<20ms` latency, and `$0.00` cost in Request Logs.
+- [ ] **1-Click Demo Login**: Click `"Try Live Demo"` on `/login` (or landing hero); verify redirect to `/dashboard` with `"Demo Mode"` badge, populated Overview charts, 2 prevented loops, 3 auto-downgraded customers, and 2 ready 1-Click Savings cards.
+- [ ] **1-Click Savings**: Open `/dashboard/savings`, click `"View evidence"` to inspect judge parity scores, then click `"Apply route switch"` and verify `routing_rules` updates cleanly.
+- [ ] **Live Playground**: On `/dashboard/playground`, test **Failover**, **Budget-Cap Downgrade**, and **Loop-Breaker (6x burst)** simulations and observe live trace entries.
+- [ ] **Multi-Tenant Isolation**: Sign up a second org on `/signup`, confirm zero demo logs/keys/budgets appear, and verify Demo Org blocks storing external provider keys.
