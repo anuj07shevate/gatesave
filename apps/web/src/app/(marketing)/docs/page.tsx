@@ -7,14 +7,22 @@ import {
 } from '@/components/marketing/MarketingChrome';
 import { Badge } from '@/components/ui/Badge';
 import { Card } from '@/components/ui/Card';
+import { getWebEnv } from '@/env';
+
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   title: 'Docs Quickstart',
   description: 'Send your first OpenAI-compatible request through GateSave with curl, Node, or Python.',
 };
 
-const CURL_SNIPPET = `curl -X POST http://localhost:4000/v1/chat/completions \\
-  -H "Authorization: Bearer gs_live_demo000000000000000000000000" \\
+export default function DocsPage() {
+  const env = getWebEnv();
+  const proxyBaseUrl = `${env.PROXY_URL.replace(/\/+$/, '')}/v1`;
+  const demoKey = env.DEMO_VIRTUAL_KEY || 'gs_live_demo000000000000000000000000';
+
+  const curlSnippet = `curl -X POST ${proxyBaseUrl}/chat/completions \\
+  -H "Authorization: Bearer ${demoKey}" \\
   -H "Content-Type: application/json" \\
   -H "x-customer-id: cust_finops_pro" \\
   -H "x-session-id: sess_agent_01" \\
@@ -24,11 +32,11 @@ const CURL_SNIPPET = `curl -X POST http://localhost:4000/v1/chat/completions \\
     "messages": [{"role": "user", "content": "Summarize invoice #402"}]
   }'`;
 
-const NODE_SNIPPET = `import OpenAI from "openai";
+  const nodeSnippet = `import OpenAI from "openai";
 
 const client = new OpenAI({
   apiKey: process.env.GATESAVE_VIRTUAL_KEY,
-  baseURL: "http://localhost:4000/v1",
+  baseURL: "${proxyBaseUrl}",
 });
 
 const completion = await client.chat.completions.create(
@@ -46,11 +54,11 @@ const completion = await client.chat.completions.create(
   },
 );`;
 
-const PYTHON_SNIPPET = `from openai import OpenAI
+  const pythonSnippet = `from openai import OpenAI
 
 client = OpenAI(
-    api_key="gs_live_demo000000000000000000000000",
-    base_url="http://localhost:4000/v1",
+    api_key="${demoKey}",
+    base_url="${proxyBaseUrl}",
 )
 
 resp = client.chat.completions.create(
@@ -65,7 +73,6 @@ resp = client.chat.completions.create(
 )
 print(resp.choices[0].message.content)`;
 
-export default function DocsPage() {
   return (
     <div className="min-h-screen bg-bg-base text-text-primary">
       <MarketingNav />
@@ -77,16 +84,23 @@ export default function DocsPage() {
               Proxy Quickstart
             </h1>
             <p className="mt-2 text-sm text-text-muted">
-              Point any OpenAI-compatible SDK to <code className="font-mono text-text-primary">/v1</code>{' '}
-              on port 4000 (or your deployed Render proxy URL).
+              Point any OpenAI-compatible SDK to{' '}
+              <code className="font-mono text-text-primary">{proxyBaseUrl}</code>. Use{' '}
+              <code className="font-mono text-text-primary">mock-pro</code> /{' '}
+              <code className="font-mono text-text-primary">mock-mini</code> for zero-cost testing
+              or add your BYOK keys after signing up.
             </p>
           </div>
           <DemoLoginButton size="md" />
         </div>
 
-        <CopyCodeBlock title="curl — JSON & Exact Cache" badge="POST /v1/chat/completions" code={CURL_SNIPPET} />
-        <CopyCodeBlock title="Node.js / TypeScript (openai SDK)" code={NODE_SNIPPET} />
-        <CopyCodeBlock title="Python (openai SDK)" code={PYTHON_SNIPPET} />
+        <CopyCodeBlock
+          title="curl — JSON & Exact Cache"
+          badge="POST /v1/chat/completions"
+          code={curlSnippet}
+        />
+        <CopyCodeBlock title="Node.js / TypeScript (openai SDK)" code={nodeSnippet} />
+        <CopyCodeBlock title="Python (openai SDK)" code={pythonSnippet} />
 
         <Card>
           <h2 className="text-base font-semibold text-text-primary">Gateway Headers Reference</h2>
