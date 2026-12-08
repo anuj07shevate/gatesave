@@ -187,18 +187,20 @@ export function DashboardShell({
             >
               <Menu className="h-5 w-5" strokeWidth={1.5} />
             </button>
-            <div className="flex items-center gap-2.5">
-              <span className="rounded-lg border border-border-subtle bg-bg-raised/60 px-2.5 py-1 text-xs font-medium text-text-primary">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="truncate rounded-lg border border-border-subtle bg-bg-raised/60 px-2.5 py-1 text-xs font-medium text-text-primary">
                 {orgName}
               </span>
               {isDemo && (
-                <Badge tone="warn">Demo Mode — Mock Provider Only</Badge>
+                <Badge tone="warn" className="shrink-0 whitespace-nowrap">
+                  Demo · Mock Only
+                </Badge>
               )}
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <span className="hidden font-mono text-xs text-text-muted sm:inline">
+          <div className="flex items-center gap-3 shrink-0">
+            <span className="hidden font-mono text-xs text-text-muted lg:inline">
               {userEmail}
             </span>
             <Button

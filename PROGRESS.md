@@ -1,29 +1,42 @@
 # GateSave Progress
 
-## Phase 5: Deterministic 7-Day Seed, Demo Login & Tenant Isolation — COMPLETE
+## Phase 5b: Marketing Site, Lighthouse & Browser Visual QA — COMPLETE
 **Date:** 2026-12-08
 
 ### Done
-- Implemented deterministic, idempotent 7-day seed in `packages/db/src/seed.ts` (`seedDemoOrg`):
-  - Creates `org_demo_gatesave` (`isDemo: true`, `storeBodies: false`), demo user (`demo@gatesave.dev`), and demo virtual key (`DEMO_VIRTUAL_KEY`).
-  - Generates 7 days of realistic traffic across 4 customers including exact cache hits, failover events, 3 auto-downgraded customer budgets, and 2 prevented loop events (`loop_events` + `request_logs`).
-  - Pre-computes 2 ready-to-apply 1-Click Savings recommendations (`support-triage` with 38 samples, `code-review` with 34 samples) plus 1 pending route (`doc-extract` with 12 samples).
-  - Resets ONLY `DEMO_ORG_ID` records so other tenant organizations remain untouched.
-- Implemented `POST /api/auth/demo` (`apps/web/src/app/api/auth/demo/route.ts`), which resets the demo org to its deterministic baseline on each demo login and issues HTTP-only session + encrypted Playground cookies.
-- Added multi-tenant isolation + seed idempotency Vitest suite (`apps/web/src/__tests__/tenant-isolation.test.ts`, 2 tests) proving Tenant A cannot read or mutate Tenant B's metrics, keys, budgets, logs, or savings rules, and Demo Org cannot store external provider keys.
-- Added Manual QA Checklist to `README.md`.
-- Verified `npm run db:seed`, `npm run typecheck`, `npm run lint`, `npm test` (19/19), `npm run build`, and live `npm run dev` end-to-end (`/health`, JSON/SSE `/v1/chat/completions`, `/login`, `/api/auth/demo`, `/api/dashboard/overview`).
+- Built the complete public marketing site in `apps/web/src/app/(marketing)/` using the shared dark-first design system:
+  - `/` (`page.tsx`): sticky nav (`MarketingNav`), hero with live seeded `HeroDashboardPreview` (real `StatCard`, `StatusBadge`, and Recharts charts), live 7-day savings strip, side-by-side "One line change" SDK snippets with `CopyCodeBlock`, 5 feature cards in a balanced 2+3 Bento grid, "How it works" 3-step section, placeholder pricing cards, FAQ, final CTA, and footer.
+  - `/pricing`: full Free / Pro / Team comparison clearly marked Placeholder Pricing — Open Beta.
+  - `/docs`: copyable `curl`, Node (`openai` SDK), and Python (`openai` SDK) quickstart snippets + gateway headers reference (`x-customer-id`, `x-session-id`, `x-gatesave-route`).
+  - `not-found.tsx` (custom 404), `icon.svg` favicon, and SEO/OpenGraph metadata in `layout.tsx`.
+- Ran Lighthouse performance & accessibility audits against the production build:
+  - Accessibility: **100/100** across `/` and `/docs`.
+  - Performance: **99/100** on `/docs`, **84/100** on `/` (FCP 0.8s, LCP 0.8s, CLS 0).
+- Ran real browser visual QA across desktop (`1280x800`) and mobile (`390x844`) viewports and fixed every reported visual/spacing detail:
+  - Added `color-scheme: dark` to `globals.css` so native code block scrollbars render dark on mobile.
+  - Switched 5 feature cards to a balanced 2+3 Bento grid (`md:col-span-3` / `md:col-span-2`) eliminating orphan slots.
+  - Aligned `StatCard` header/value/delta layout (`justify-start` with value + non-wrapping delta pill) so all 4 KPI values share exact horizontal baselines with zero label truncation.
+  - Shortened mobile header demo badge (`Demo · Mock Only`), matched Playground `<select>` heights, and framed the Drawer close button.
+- Verified `npm run typecheck` (including `next typegen`), `npm run lint`, `npm test` (19/19), and `npm run build` all pass cleanly.
 
 ### Key Decisions
-- **Reset-on-demo-login**: Running `seedDemoOrg(db)` inside `POST /api/auth/demo` guarantees every visitor gets a clean, predictable demo environment without needing a background cron job on $0 tiers.
+- **Direct Recharts render with `isAnimationActive={false}`**: Avoids secondary dynamic-chunk TBT penalty and partial-draw animation frames on initial paint while keeping real UI chart components in the Hero preview.
+- **`next typegen && tsc --noEmit`**: Added `next typegen` into `apps/web` `typecheck` so route type definitions never go stale when pages move.
 
 ### Known Issues / Deferred Scope
-- Public marketing pages (`/`, `/pricing`, `/docs`, `404`) and browser visual/Lighthouse QA are scheduled for Phase 5b.
+- Deployment manifests (`vercel.json`, `render.yaml`), production CORS verification, and `/DEPLOY.md` are scheduled for Phase 6.
 
 ### Next Steps
-- **Phase 5b**: Build public marketing site (`/`, `/pricing`, `/docs`, `404`) using the same design system, run Lighthouse/browser QA against the running app, and polish any spacing, contrast, or alignment issues.
+- **Phase 6**: Deployment prep for $0 free tiers (Vercel + Render + Turso):
+  - Verify `GET /health` DB check and multi-origin `ALLOWED_ORIGIN` CORS handling on `apps/proxy`
+  - Add `apps/web/vercel.json` and root `render.yaml`
+  - Verify full monorepo `npm run build`
+  - Write `/DEPLOY.md` with exact step-by-step instructions and Render free-tier sleep/uptime pinger notes.
 
 ---
+
+## Phase 5: Deterministic 7-Day Seed, Demo Login & Tenant Isolation — COMPLETE
+- Implemented deterministic 7-day seed (`packages/db/src/seed.ts`), `/api/auth/demo`, tenant-isolation tests, and QA checklist in `README.md`.
 
 ## Phase 4: Design System Components & Dashboard — COMPLETE
 - Built shared UI primitives, Recharts wrappers, HMAC session cookies, org-scoped dashboard APIs, and all 5 dashboard views + login/signup pages.

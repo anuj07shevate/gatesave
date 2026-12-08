@@ -37,27 +37,25 @@ export function StatCard({
         : Minus;
 
   return (
-    <Card className="flex flex-col justify-between gap-3">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-medium text-text-muted">{label}</span>
+    <Card className="flex flex-col justify-start gap-2.5">
+      <div className="text-xs font-medium text-text-muted">{label}</div>
+      <div className="flex items-baseline justify-between gap-2">
+        <div className="font-mono text-[28px] font-semibold leading-tight tracking-tight text-text-primary tabular-nums">
+          {value}
+        </div>
         {delta && (
           <span
             className={cn(
-              'inline-flex items-center gap-0.5 rounded-full border px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums',
+              'inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full border px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums',
               DELTA_COLOR[deltaTone],
             )}
           >
-            <Icon className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
+            <Icon className="h-3 w-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />
             {delta}
           </span>
         )}
       </div>
-      <div>
-        <div className="font-mono text-[28px] font-semibold leading-tight tracking-tight text-text-primary tabular-nums">
-          {value}
-        </div>
-        {hint && <p className="mt-1 text-xs text-text-muted">{hint}</p>}
-      </div>
+      {hint && <p className="mt-auto text-xs text-text-muted">{hint}</p>}
     </Card>
   );
 }

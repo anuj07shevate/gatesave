@@ -95,6 +95,7 @@ export function SpendSavingsChart({ data }: { data: DailySeriesPoint[] }) {
             stroke="var(--accent)"
             strokeWidth={2}
             fill="url(#gsSavedGrad)"
+            isAnimationActive={false}
           />
           <Area
             type="monotone"
@@ -103,6 +104,7 @@ export function SpendSavingsChart({ data }: { data: DailySeriesPoint[] }) {
             stroke="var(--info)"
             strokeWidth={2}
             fill="url(#gsSpendGrad)"
+            isAnimationActive={false}
           />
         </AreaChart>
       </ResponsiveContainer>
@@ -142,6 +144,7 @@ export function LatencyChart({ data }: { data: DailySeriesPoint[] }) {
             stroke="var(--info)"
             strokeWidth={2}
             fill="url(#gsLatGrad)"
+            isAnimationActive={false}
           />
         </AreaChart>
       </ResponsiveContainer>

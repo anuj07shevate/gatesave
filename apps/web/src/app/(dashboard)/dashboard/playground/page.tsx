@@ -137,11 +137,11 @@ export default function PlaygroundPage() {
                 <select
                   value={model}
                   onChange={(e) => setModel(e.target.value)}
-                  className="h-9 w-full rounded-lg border border-border-subtle bg-bg-base px-2.5 font-mono text-xs text-text-primary focus:border-accent focus:outline-none"
+                  className="h-9 w-full truncate rounded-lg border border-border-subtle bg-bg-base px-2.5 font-mono text-xs text-text-primary focus:border-accent focus:outline-none"
                 >
-                  <option value="mock-pro">mock-pro ($5/$15 per 1M)</option>
-                  <option value="mock-standard">mock-standard ($2.50/$10)</option>
-                  <option value="mock-mini">mock-mini ($0.15/$0.60)</option>
+                  <option value="mock-pro">mock-pro ($5 / $15 per 1M)</option>
+                  <option value="mock-standard">mock-standard ($2.50 / $10)</option>
+                  <option value="mock-mini">mock-mini ($0.15 / $0.60)</option>
                 </select>
               </div>
               <div>

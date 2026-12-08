@@ -15,9 +15,25 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'GateSave — LLM Cost, Latency & Eval Gateway',
+  title: {
+    default: 'GateSave — LLM Cost, Latency & Eval Gateway',
+    template: '%s | GateSave',
+  },
   description:
-    'Cut LLM spend without changing application code. Multi-tenant AI gateway with auto-downgrade budgets, loop circuit breakers, and 1-Click Savings.',
+    'Cut LLM spend without changing application code. Multi-tenant AI gateway with auto-downgrade budgets, loop circuit breakers, exact caching, and 1-Click Savings.',
+  openGraph: {
+    title: 'GateSave — LLM Cost, Latency & Eval Gateway',
+    description:
+      'Drop-in OpenAI-compatible gateway with per-customer budgets, loop circuit breakers, exact caching, and shadow-verified route switches.',
+    type: 'website',
+    siteName: 'GateSave',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'GateSave — LLM Cost, Latency & Eval Gateway',
+    description:
+      'Cut LLM spend without changing application code using auto-downgrade budgets, loop breakers, and shadow-verified model routing.',
+  },
 };
 
 export default function RootLayout({

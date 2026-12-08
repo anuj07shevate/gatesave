@@ -43,13 +43,13 @@ export function Drawer({ open, onClose, title, subtitle, children }: DrawerProps
             )}
           </div>
           <Button
-            variant="ghost"
+            variant="secondary"
             size="sm"
             onClick={onClose}
             aria-label="Close drawer"
-            className="h-8 w-8 p-0"
+            className="h-8 w-8 shrink-0 p-0"
           >
-            <X className="h-4 w-4" strokeWidth={1.5} />
+            <X className="h-4 w-4" strokeWidth={1.75} />
           </Button>
         </div>
         <div className="flex-1 overflow-y-auto px-6 py-5">{children}</div>
