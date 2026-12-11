@@ -67,7 +67,7 @@
   --color-info-text: var(--info-text);
   --color-danger: var(--danger);
   --color-danger-text: var(--danger-text);
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-playfair), Georgia, 'Times New Roman', serif;
   --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
 }
 
